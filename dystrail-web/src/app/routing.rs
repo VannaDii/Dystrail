@@ -31,7 +31,7 @@ fn next_phase_for_route(current_phase: Phase, route: Option<Route>) -> Option<Ph
 const fn is_route_transition_allowed(current: Phase, next: Phase) -> bool {
     match current {
         Phase::Menu => matches!(next, Phase::About | Phase::Settings | Phase::Persona),
-        Phase::ModeSelect => matches!(next, Phase::Persona | Phase::Outfitting),
+        Phase::ModeSelect => matches!(next, Phase::Persona | Phase::Outfitting | Phase::Store),
         Phase::Travel => matches!(
             next,
             Phase::Inventory

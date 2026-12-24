@@ -32,7 +32,7 @@ fn build_mode_selection_outcome(
     let code = generate_code_from_entropy(is_deep, entropy);
     let (decoded_deep, seed) = decode_to_seed(&code)?;
     let base = pending_state.unwrap_or_default();
-    let gs = base.with_seed(
+    let mut gs = base.with_seed(
         seed,
         if decoded_deep {
             GameMode::Deep
@@ -41,11 +41,13 @@ fn build_mode_selection_outcome(
         },
         data.clone(),
     );
+    gs.begin_otdeluxe_run(crate::game::OtDeluxeOccupation::Banker);
+    let phase = crate::app::phase::phase_for_state(&gs);
     Some(ModeSelectionOutcome {
         state: gs,
         seed,
         code: AttrValue::from(code),
-        phase: Phase::Outfitting,
+        phase,
     })
 }
 
@@ -61,6 +63,9 @@ pub fn render_mode_select(state: &AppState) -> Html {
         let code_handle = state.code.clone();
         let run_seed_handle = state.run_seed.clone();
         let phase_handle = state.phase.clone();
+        let session_handle = state.session.clone();
+        let logs_handle = state.logs.clone();
+        let endgame_cfg = (*state.endgame_config).clone();
         #[cfg(target_arch = "wasm32")]
         {
             Callback::from(move |mode: GameMode| {
@@ -71,6 +76,19 @@ pub fn render_mode_select(state: &AppState) -> Html {
                     mode,
                     entropy,
                 ) {
+                    let mode_key = if outcome.state.mode.is_deep() {
+                        "mode.deep"
+                    } else {
+                        "mode.classic"
+                    };
+                    let mode_label = crate::i18n::t(mode_key);
+                    let mut vars = std::collections::BTreeMap::new();
+                    vars.insert("mode", mode_label.as_str());
+                    logs_handle.set(vec![crate::i18n::tr("log.run_begins", Some(&vars))]);
+                    session_handle.set(Some(crate::app::phase::session_from_state(
+                        outcome.state.clone(),
+                        &endgame_cfg,
+                    )));
                     pending_handle.set(Some(outcome.state));
                     run_seed_handle.set(outcome.seed);
                     code_handle.set(outcome.code);
@@ -86,6 +104,9 @@ pub fn render_mode_select(state: &AppState) -> Html {
                 code_handle,
                 run_seed_handle,
                 phase_handle,
+                session_handle,
+                logs_handle,
+                endgame_cfg,
             );
             Callback::from(|_mode: GameMode| {})
         }
@@ -99,25 +120,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn build_mode_selection_outcome_handles_classic_and_deep() {
+    fn a_new_run_starts_on_deluxe_rules_at_the_first_store() {
         let data = EncounterData::empty();
-        let base = crate::game::GameState::default();
-        let classic = build_mode_selection_outcome(Some(base.clone()), &data, GameMode::Classic, 7);
-        let Some(classic) = classic else {
-            panic!("classic selection should produce a seed");
-        };
-        assert_eq!(classic.state.mode, GameMode::Classic);
-        assert_eq!(classic.state.seed, classic.seed);
-        assert_eq!(classic.phase, Phase::Outfitting);
-        assert!(!classic.code.is_empty());
+        for (mode, entropy) in [(GameMode::Classic, 7), (GameMode::Deep, 9)] {
+            let outcome = build_mode_selection_outcome(
+                Some(crate::game::GameState::default()),
+                &data,
+                mode,
+                entropy,
+            )
+            .expect("selection should produce a seed");
+            let state = &outcome.state;
+            assert_eq!(state.mode, mode);
+            assert_eq!(state.seed, outcome.seed);
+            assert!(!outcome.code.is_empty());
+            assert_eq!(
+                state.mechanical_policy,
+                crate::game::MechanicalPolicyId::OtDeluxe90s
+            );
+            assert_eq!(state.ot_deluxe.party.alive_count(), 5);
+            assert_eq!(state.ot_deluxe.inventory.cash_cents, 160_000);
+            assert_eq!(state.ot_deluxe.oxen.total(), 0);
+            assert_eq!(state.ot_deluxe.inventory.food_lbs, 0);
+            assert_eq!(state.ot_deluxe.store.pending_node, Some(0));
+            assert_eq!(outcome.phase, Phase::Store);
 
-        let deep = build_mode_selection_outcome(Some(base), &data, GameMode::Deep, 9);
-        let Some(deep) = deep else {
-            panic!("deep selection should produce a seed");
-        };
-        assert_eq!(deep.state.mode, GameMode::Deep);
-        assert_eq!(deep.state.seed, deep.seed);
-        assert_eq!(deep.phase, Phase::Outfitting);
-        assert!(!deep.code.is_empty());
+            let session = crate::app::phase::session_from_state(
+                state.clone(),
+                &crate::game::EndgameTravelCfg::default_config(),
+            );
+            assert_eq!(
+                session.state().mechanical_policy,
+                crate::game::MechanicalPolicyId::OtDeluxe90s
+            );
+        }
     }
 }
