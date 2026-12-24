@@ -505,7 +505,7 @@ const fn otdeluxe_stock_targets(strategy: GameplayStrategy) -> (u16, u16, u16, u
     match strategy {
         GameplayStrategy::Balanced => (6, 200, 2, 10, 1),
         GameplayStrategy::Conservative => (8, 280, 3, 10, 2),
-        GameplayStrategy::Aggressive => (6, 200, 1, 20, 0),
+        GameplayStrategy::Aggressive => (6, 200, 1, 20, 1),
         GameplayStrategy::ResourceManager => (6, 160, 2, 5, 1),
     }
 }
