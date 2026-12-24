@@ -1,8 +1,6 @@
 name: Deploy site and game
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
