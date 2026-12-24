@@ -43,24 +43,34 @@ test('a new game plays on Oregon Trail Deluxe rules from the first store to the 
   await page.getByRole('button', { name: /Checkout/ }).click();
   await expect(page).toHaveURL(/\/travel$/);
 
+  await page.goBack();
+  await expect(page).toHaveURL(/\/travel$/);
+  await expect(page.getByRole('button', { name: /Travel Next Leg/ })).toBeVisible();
+
+  page.setDefaultTimeout(5_000);
   const seen = new Set<string>();
   for (let step = 0; step < 400 && !path(page).endsWith('/result'); step++) {
     const screen = path(page).split('/').pop()!;
     seen.add(screen);
-    if (screen === 'travel') {
-      await page.getByRole('button', { name: /Travel Next Leg/ }).click();
-    } else if (screen === 'store') {
-      const food = page.locator('.store-card').nth(1).locator('.store-qty-btn').nth(1);
-      for (let n = 0; n < 12 && (await food.isEnabled()); n++) await food.click();
-      const checkout = page.getByRole('button', { name: /Checkout/ });
-      if (await checkout.isEnabled()) await checkout.click();
-      else await page.getByRole('button', { name: /Leave Store/ }).click();
-    } else if (screen === 'crossing') {
-      await crossRiver(page);
-    } else if (screen === 'route') {
-      await page.getByText(/^1\)/).first().click();
-    } else {
-      throw new Error(`unexpected screen: ${screen}`);
+    try {
+      if (screen === 'travel') {
+        await page.getByRole('button', { name: /Travel Next Leg/ }).click();
+      } else if (screen === 'store') {
+        const food = page.locator('.store-card').nth(1).locator('.store-qty-btn').nth(1);
+        for (let n = 0; n < 12 && (await food.isEnabled()); n++) await food.click();
+        const checkout = page.getByRole('button', { name: /Checkout/ });
+        if (await checkout.isEnabled()) await checkout.click();
+        else await page.getByRole('button', { name: /Leave Store/ }).click();
+      } else if (screen === 'crossing') {
+        await crossRiver(page);
+      } else if (screen === 'route') {
+        await page.getByText(/^1\)/).first().click();
+      } else {
+        throw new Error(`unexpected screen: ${screen}`);
+      }
+    } catch (error) {
+      // The screen changed under the click; read it again on the next pass.
+      if (path(page).endsWith(`/${screen}`)) throw error;
     }
     await page.waitForTimeout(60);
   }

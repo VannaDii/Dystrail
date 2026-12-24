@@ -17,6 +17,24 @@ fn next_route_for_phase(phase: Phase, current_route: Option<&Route>) -> Option<R
     }
 }
 
+/// The route to push after a render. When only the URL changed (browser Back
+/// or Forward) and the phase is about to follow it, nothing is pushed, so the
+/// two sync effects cannot undo each other.
+#[cfg(any(target_arch = "wasm32", test))]
+fn route_to_push(
+    phase: Phase,
+    previous_phase: Option<Phase>,
+    current_route: Option<&Route>,
+) -> Option<Route> {
+    let route_leads = previous_phase == Some(phase)
+        && next_phase_for_route(phase, current_route.cloned()).is_some();
+    if route_leads {
+        None
+    } else {
+        next_route_for_phase(phase, current_route)
+    }
+}
+
 #[cfg(any(target_arch = "wasm32", test))]
 fn next_phase_for_route(current_phase: Phase, route: Option<Route>) -> Option<Phase> {
     let new_phase = route.and_then(|route| route.to_phase())?;
@@ -31,18 +49,12 @@ fn next_phase_for_route(current_phase: Phase, route: Option<Route>) -> Option<Ph
 const fn is_route_transition_allowed(current: Phase, next: Phase) -> bool {
     match current {
         Phase::Menu => matches!(next, Phase::About | Phase::Settings | Phase::Persona),
-        Phase::ModeSelect => matches!(next, Phase::Persona | Phase::Outfitting | Phase::Store),
+        Phase::ModeSelect => matches!(next, Phase::Persona | Phase::Outfitting),
+        // Stores, rivers, route choices, encounters and the boss open only when
+        // the game says so, never from the URL.
         Phase::Travel => matches!(
             next,
-            Phase::Inventory
-                | Phase::PaceDiet
-                | Phase::Map
-                | Phase::Crossing
-                | Phase::RoutePrompt
-                | Phase::Camp
-                | Phase::Encounter
-                | Phase::Store
-                | Phase::Boss
+            Phase::Inventory | Phase::PaceDiet | Phase::Map | Phase::Camp
         ),
         Phase::Inventory
         | Phase::PaceDiet
@@ -69,10 +81,12 @@ pub fn use_sync_route_with_phase(
     active_route: Option<Route>,
 ) {
     let phase = phase.clone();
+    let previous_phase = use_mut_ref(|| None::<Phase>);
     use_effect_with((phase, active_route), move |(phase, current_route)| {
+        let previous = previous_phase.replace(Some(**phase));
         if let (Some(nav), Some(new_route)) = (
             navigator.as_ref(),
-            next_route_for_phase(**phase, current_route.as_ref()),
+            route_to_push(**phase, previous, current_route.as_ref()),
         ) {
             nav.push(&new_route);
         }
@@ -101,6 +115,55 @@ mod tests {
         assert_eq!(
             next_route_for_phase(Phase::Travel, None),
             Some(Route::Travel)
+        );
+    }
+
+    /// Runs both sync effects the way renders do, until nothing changes. The
+    /// phase effect runs only when the route changed, as its dependency says.
+    fn settle(mut phase: Phase, mut previous: Option<Phase>, mut route: Route) -> (Phase, Route) {
+        let mut route_seen = Route::from_phase(&previous.unwrap_or(phase));
+        for _ in 0..8 {
+            let pushed = route_to_push(phase, previous, Some(&route));
+            let next_phase = (route != route_seen)
+                .then(|| next_phase_for_route(phase, Some(route.clone())))
+                .flatten();
+            route_seen = route.clone();
+            if pushed.is_none() && next_phase.is_none() {
+                return (phase, route);
+            }
+            previous = Some(phase);
+            route = pushed.unwrap_or(route);
+            phase = next_phase.unwrap_or(phase);
+        }
+        panic!("route and phase never settled");
+    }
+
+    #[test]
+    fn browser_back_settles_instead_of_bouncing_between_two_screens() {
+        // Back from travel to the store that was just left: stay on travel.
+        assert_eq!(
+            settle(Phase::Travel, Some(Phase::Travel), Route::Store),
+            (Phase::Travel, Route::Travel)
+        );
+        // Back from the map to travel: the map closes.
+        assert_eq!(
+            settle(Phase::Map, Some(Phase::Map), Route::Travel),
+            (Phase::Travel, Route::Travel)
+        );
+        // Back at a river: return to travel, as the river's own Back does.
+        assert_eq!(
+            settle(Phase::Crossing, Some(Phase::Crossing), Route::Travel),
+            (Phase::Travel, Route::Travel)
+        );
+        // Back at the first store cannot return to mode select.
+        assert_eq!(
+            settle(Phase::Store, Some(Phase::Store), Route::ModeSelect),
+            (Phase::Store, Route::Store)
+        );
+        // The game opening the map still moves the URL.
+        assert_eq!(
+            settle(Phase::Map, Some(Phase::Travel), Route::Travel),
+            (Phase::Map, Route::Map)
         );
     }
 
