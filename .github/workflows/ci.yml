@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -36,7 +36,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.92.0
           components: clippy, rustfmt
           targets: wasm32-unknown-unknown
 
@@ -70,7 +70,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.92.0
           components: clippy
           targets: wasm32-unknown-unknown
 
@@ -111,7 +111,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.92.0
           components: rustfmt
 
       - name: Install sccache
@@ -143,7 +143,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.92.0
 
       - name: Install sccache
         uses: mozilla-actions/sccache-action@v0.0.5
@@ -181,7 +181,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.92.0
           targets: wasm32-unknown-unknown
 
       - name: Install sccache
@@ -237,7 +237,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.92.0
 
       - name: Install sccache
         uses: mozilla-actions/sccache-action@v0.0.5
@@ -267,7 +267,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: stable
+          toolchain: 1.92.0
           targets: wasm32-unknown-unknown
 
       - name: Install sccache
