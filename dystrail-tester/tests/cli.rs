@@ -52,3 +52,42 @@ fn cli_runs_with_unknown_browser_and_json_report() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("Dystrail Automated Tester") || stderr.contains("Unknown browser"));
 }
+
+#[test]
+fn cli_plays_deluxe_rules_to_the_end_of_the_trail() {
+    let exe = env!("CARGO_BIN_EXE_dystrail-tester");
+    let output_path = temp_path("deluxe");
+    let status = Command::new(exe)
+        .args(["--mechanics", "otdeluxe", "--iterations", "3"])
+        .args(["--seeds", "1337", "--report", "csv", "--output"])
+        .arg(&output_path)
+        .status()
+        .expect("run cli");
+    assert!(status.success());
+    let content = std::fs::read_to_string(&output_path).expect("read output");
+    std::fs::remove_file(&output_path).ok();
+    let header: Vec<&str> = content.lines().next().expect("header").split(',').collect();
+    let column = |name: &str| header.iter().position(|h| *h == name).expect(name);
+    let (scenario, days, miles) = (
+        column("scenario"),
+        column("days_survived"),
+        column("miles_traveled"),
+    );
+    let conservative: Vec<Vec<&str>> = content
+        .lines()
+        .skip(1)
+        .map(|line| {
+            line.split(',')
+                .map(|cell| cell.trim_matches('"'))
+                .collect::<Vec<_>>()
+        })
+        .filter(|row| row.get(scenario) == Some(&"Classic - Conservative"))
+        .collect();
+    assert_eq!(conservative.len(), 3);
+    for row in conservative {
+        let miles: f32 = row[miles].parse().expect("miles");
+        let days: u32 = row[days].parse().expect("days");
+        assert!((miles - 2083.0).abs() < 1.0, "miles {miles}");
+        assert!((90..=240).contains(&days), "days {days}");
+    }
+}

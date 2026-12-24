@@ -17,6 +17,7 @@ pub struct OtDeluxeHealthDeltaContext<'a> {
     pub inventory: &'a OtDeluxeInventory,
     pub alive: u16,
     pub party: &'a OtDeluxePartyState,
+    pub went_hungry: bool,
     pub rain_accum: f32,
 }
 
@@ -26,7 +27,11 @@ pub fn otdeluxe_health_delta(
     policy: &OtDeluxe90sPolicy,
 ) -> i32 {
     let pace_penalty = otdeluxe_pace_health_penalty(context.pace, &policy.pace_health_penalty);
-    let rations_penalty = otdeluxe_rations_health_penalty(context.rations, &policy.rations);
+    let rations_penalty = if context.went_hungry {
+        policy.rations.no_food_health_penalty
+    } else {
+        otdeluxe_rations_health_penalty(context.rations, &policy.rations)
+    };
     let weather_penalty = otdeluxe_weather_health_penalty(context.weather, &policy.health);
     let clothing_penalty = otdeluxe_clothing_health_penalty(
         context.season,

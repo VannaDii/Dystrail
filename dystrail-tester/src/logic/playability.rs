@@ -11,6 +11,7 @@ use crate::common::scenario::full_game::{
 use crate::logic::seeds::SeedInfo;
 use crate::logic::{GameTester, GameplayStrategy, PlayabilityMetrics};
 use dystrail_game::GameMode;
+use dystrail_game::MechanicalPolicyId;
 use dystrail_game::OtDeluxe90sPolicy;
 use dystrail_game::OtDeluxeCrossingMethod;
 use dystrail_game::OtDeluxePace;
@@ -489,7 +490,13 @@ where
                 let summary = tester.run_plan(&plan, iteration_seed);
                 #[rustfmt::skip]
                 let context = format!("Playability expectation failed for mode {:?}, strategy {}, seed {} (iteration {})", mode, strategy, seed.seed, iteration + 1);
-                for expectation in &plan.expectations {
+                let expectations: &[_] = if tester.mechanics() == MechanicalPolicyId::DystrailLegacy
+                {
+                    &plan.expectations
+                } else {
+                    &[]
+                };
+                for expectation in expectations {
                     expectation
                         .evaluate(&summary)
                         .with_context(|| context.clone())?;

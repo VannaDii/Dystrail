@@ -79,6 +79,11 @@ struct Args {
     #[arg(value_parser = ["json", "markdown", "console", "csv"])]
     report: String,
 
+    /// Rule set for simulated runs
+    #[arg(long, default_value = "legacy")]
+    #[arg(value_parser = ["legacy", "otdeluxe"])]
+    mechanics: String,
+
     /// Verbose output
     #[arg(short, long, alias = "versbose")]
     verbose: bool,
@@ -127,7 +132,12 @@ async fn main() -> Result<()> {
     let seed_infos = resolve_seed_inputs(&seed_tokens)?;
     let logic_seeds: Vec<u64> = seed_infos.iter().map(|s| s.seed).collect();
     let tester_assets = Arc::new(TesterAssets::load_default());
-    let game_tester = GameTester::new(tester_assets, args.verbose);
+    let mechanics = if args.mechanics == "otdeluxe" {
+        dystrail_game::MechanicalPolicyId::OtDeluxe90s
+    } else {
+        dystrail_game::MechanicalPolicyId::DystrailLegacy
+    };
+    let game_tester = GameTester::new(tester_assets, args.verbose).with_mechanics(mechanics);
 
     let all_results = run_logic_scenarios(&args, &scenarios, &logic_seeds, &game_tester);
 
@@ -550,6 +560,7 @@ mod tests {
             iterations: 1,
             acceptance: false,
             report: "json".to_string(),
+            mechanics: "legacy".to_string(),
             verbose: false,
             output: None,
             browsers: "chrome".to_string(),

@@ -514,6 +514,9 @@ pub struct OtDeluxeState {
     pub inventory: OtDeluxeInventory,
     pub pace: OtDeluxePace,
     pub rations: OtDeluxeRations,
+    /// True when today's rations could not be served in full.
+    #[serde(default)]
+    pub went_hungry_today: bool,
     pub weather: OtDeluxeWeatherState,
     pub travel: OtDeluxeTravelState,
     pub crossing: OtDeluxeCrossingState,
@@ -540,6 +543,7 @@ impl Default for OtDeluxeState {
             inventory: OtDeluxeInventory::default(),
             pace: OtDeluxePace::Steady,
             rations: OtDeluxeRations::Filling,
+            went_hungry_today: false,
             weather: OtDeluxeWeatherState::default(),
             travel: OtDeluxeTravelState::default(),
             crossing: OtDeluxeCrossingState::default(),

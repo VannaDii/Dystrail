@@ -754,7 +754,9 @@ pub fn apply_weather_effects(
         effects.sanity_delta,
         effects.pants_delta,
     );
-    apply_exposure(gs, today);
+    if gs.mechanical_policy != crate::journey::MechanicalPolicyId::OtDeluxe90s {
+        apply_exposure(gs, today);
+    }
     gs.weather_effects = effects;
     effects
 }
