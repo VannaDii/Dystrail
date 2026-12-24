@@ -5,7 +5,7 @@ set -eu
 pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9._/-]+\))?!?: .+'
 status=0
 
-while IFS= read -r subject; do
+while IFS= read -r subject || [ -n "$subject" ]; do
   if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
     echo "Not a conventional message: $subject"
     status=1
