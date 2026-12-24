@@ -2798,6 +2798,7 @@ mod tests {
         let mut state = GameState::default();
         state.ot_deluxe.party = OtDeluxePartyState::from_names(["A"]);
         state.ot_deluxe.inventory.clothes_sets = 0;
+        state.ot_deluxe.inventory.food_lbs = 100;
         state.ot_deluxe.season = Season::Winter;
         state.weather_state.today = Weather::Storm;
 
@@ -2814,6 +2815,21 @@ mod tests {
             + 7
             + 5;
         assert_eq!(delta, expected);
+    }
+
+    #[test]
+    fn otdeluxe_health_delta_charges_an_empty_wagon_more_than_bare_bones() {
+        let policy = default_otdeluxe_policy();
+        let mut state = GameState::default();
+        state.ot_deluxe.rations = OtDeluxeRations::BareBones;
+        state.ot_deluxe.inventory.food_lbs = 100;
+        let fed = otdeluxe_health_delta(state.otdeluxe_health_delta_context(), policy);
+
+        state.ot_deluxe.inventory.food_lbs = 0;
+        let starving = otdeluxe_health_delta(state.otdeluxe_health_delta_context(), policy);
+
+        assert_eq!(starving - fed, 10);
+        assert!(starving > 0, "an unfed party must get worse each day");
     }
 
     #[test]
@@ -7596,9 +7612,12 @@ impl GameState {
                     member.alive = false;
                     member.clear_afflictions();
                 }
-                self.set_ending(Ending::Collapse {
-                    cause: CollapseCause::Disease,
-                });
+                let cause = if self.ot_deluxe.inventory.food_lbs == 0 {
+                    CollapseCause::Hunger
+                } else {
+                    CollapseCause::Disease
+                };
+                self.set_ending(Ending::Collapse { cause });
             }
         } else if policy.death_imminent_resets_on_recovery_below_threshold {
             self.ot_deluxe.death_imminent_days_remaining = 0;

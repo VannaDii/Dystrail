@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
+use dystrail_game::MechanicalPolicyId;
 use dystrail_game::boss::BossConfig;
 use dystrail_game::camp::CampConfig;
 use dystrail_game::data::{Choice, Effects, Encounter, EncounterData};
@@ -354,11 +355,26 @@ pub struct SimulationSummary {
 pub struct GameTester {
     verbose: bool,
     assets: Arc<TesterAssets>,
+    mechanics: MechanicalPolicyId,
 }
 
 impl GameTester {
     pub const fn new(assets: Arc<TesterAssets>, verbose: bool) -> Self {
-        Self { verbose, assets }
+        Self {
+            verbose,
+            assets,
+            mechanics: MechanicalPolicyId::DystrailLegacy,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_mechanics(mut self, mechanics: MechanicalPolicyId) -> Self {
+        self.mechanics = mechanics;
+        self
+    }
+
+    pub const fn mechanics(&self) -> MechanicalPolicyId {
+        self.mechanics
     }
 
     pub const fn verbose(&self) -> bool {
@@ -757,7 +773,9 @@ impl GameTester {
     pub fn run_plan(&self, plan: &SimulationPlan, seed: u64) -> SimulationSummary {
         let max_days = plan.max_days.unwrap_or(200);
         let mut session = SimulationSession::new(
-            SimulationConfig::new(plan.mode, plan.strategy, seed).with_max_days(max_days),
+            SimulationConfig::new(plan.mode, plan.strategy, seed)
+                .with_max_days(max_days)
+                .with_mechanics(self.mechanics),
             self.assets.encounter_data.clone(),
             self.assets.camp_config.clone(),
             &self.assets.endgame_config,
@@ -771,7 +789,9 @@ impl GameTester {
             setup(session.state_mut());
         }
 
-        self.apply_store_loadout(session.state_mut(), plan.strategy, seed);
+        if self.mechanics == MechanicalPolicyId::DystrailLegacy {
+            self.apply_store_loadout(session.state_mut(), plan.strategy, seed);
+        }
         Self::configure_strategy_settings(session.state_mut(), plan.strategy);
 
         if self.verbose {

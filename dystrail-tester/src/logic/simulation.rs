@@ -9,6 +9,10 @@ use dystrail_game::{
     otdeluxe_crossing_options,
 };
 
+use dystrail_game::otdeluxe_store::{
+    OtDeluxeStoreItem, OtDeluxeStoreLineItem, price_cents_at_node,
+};
+
 use crate::logic::policy::{GameplayStrategy, PlayerPolicy, PolicyDecision};
 
 /// Configuration for a simulation session.
@@ -18,6 +22,7 @@ pub struct SimulationConfig {
     pub mode: GameMode,
     pub strategy: GameplayStrategy,
     pub max_days: u32,
+    pub mechanics: MechanicalPolicyId,
 }
 
 impl SimulationConfig {
@@ -28,7 +33,14 @@ impl SimulationConfig {
             mode,
             strategy,
             max_days: 200,
+            mechanics: MechanicalPolicyId::DystrailLegacy,
         }
+    }
+
+    #[must_use]
+    pub const fn with_mechanics(mut self, mechanics: MechanicalPolicyId) -> Self {
+        self.mechanics = mechanics;
+        self
     }
 
     #[must_use]
@@ -91,14 +103,18 @@ impl SimulationSession {
         boss_config: BossConfig,
     ) -> Self {
         let strategy_id = strategy_id_for(config.strategy);
-        let mut session = JourneySession::new(
+        let mut session = JourneySession::new_with_mechanics(
+            config.mechanics,
             config.mode,
             strategy_id,
             config.seed,
             encounters,
             endgame_config,
+            None,
         );
-        session.state_mut().trail_distance = boss_config.distance_required;
+        if config.mechanics == MechanicalPolicyId::DystrailLegacy {
+            session.state_mut().trail_distance = boss_config.distance_required;
+        }
         Self {
             session,
             camp_config,
@@ -240,6 +256,10 @@ impl SimulationSession {
             return None;
         }
         let prompt = state.ot_deluxe.route.pending_prompt?;
+        let barlow_toll_affordable = state.ot_deluxe.inventory.cash_cents
+            >= OtDeluxe90sPolicy::default()
+                .dalles
+                .barlow_toll_road_cost_cents;
         let decision = match (prompt, self.strategy) {
             (OtDeluxeRoutePrompt::SubletteCutoff, GameplayStrategy::Aggressive) => {
                 OtDeluxeRouteDecision::SubletteCutoff
@@ -250,7 +270,10 @@ impl SimulationSession {
             (OtDeluxeRoutePrompt::DallesFinal, GameplayStrategy::Aggressive) => {
                 OtDeluxeRouteDecision::RaftColumbia
             }
-            (OtDeluxeRoutePrompt::DallesFinal, _) => OtDeluxeRouteDecision::BarlowRoad,
+            (OtDeluxeRoutePrompt::DallesFinal, _) if barlow_toll_affordable => {
+                OtDeluxeRouteDecision::BarlowRoad
+            }
+            (OtDeluxeRoutePrompt::DallesFinal, _) => OtDeluxeRouteDecision::RaftColumbia,
             _ => OtDeluxeRouteDecision::StayOnTrail,
         };
         self.session.state_mut().set_route_prompt_choice(decision);
@@ -316,10 +339,8 @@ impl SimulationSession {
             .pending_purchase
             .is_some();
         if !pending_purchase {
-            let _ = self
-                .session
-                .state_mut()
-                .set_otdeluxe_store_purchase(Vec::new());
+            let lines = otdeluxe_store_purchase(self.session.state(), self.strategy);
+            let _ = self.session.state_mut().set_otdeluxe_store_purchase(lines);
         }
         let outcome = self.session.tick_day();
         Some(self.finalize_outcome(outcome, None))
@@ -478,6 +499,75 @@ impl SimulationSession {
     }
 }
 
+/// Supplies a strategy keeps stocked: oxen, food per person, clothes per person,
+/// ammo boxes, and spares of each part.
+const fn otdeluxe_stock_targets(strategy: GameplayStrategy) -> (u16, u16, u16, u16, u16) {
+    match strategy {
+        GameplayStrategy::Balanced => (6, 200, 2, 10, 1),
+        GameplayStrategy::Conservative => (8, 280, 3, 10, 2),
+        GameplayStrategy::Aggressive => (6, 200, 1, 20, 0),
+        GameplayStrategy::ResourceManager => (6, 160, 2, 5, 1),
+    }
+}
+
+/// Tops supplies up to the strategy's targets, in priority order, with the cash on hand.
+fn otdeluxe_store_purchase(
+    state: &GameState,
+    strategy: GameplayStrategy,
+) -> Vec<OtDeluxeStoreLineItem> {
+    let Some(node) = state.ot_deluxe.store.pending_node else {
+        return Vec::new();
+    };
+    let policy = OtDeluxe90sPolicy::default();
+    let inventory = &state.ot_deluxe.inventory;
+    let alive = state.ot_deluxe.party.alive_count();
+    let (oxen, food_each, clothes_each, ammo_boxes, spares) = otdeluxe_stock_targets(strategy);
+    let boxes_held = inventory.bullets / policy.store.bullets_per_box.max(1);
+    let wanted = [
+        (
+            OtDeluxeStoreItem::Oxen,
+            oxen.saturating_sub(state.ot_deluxe.oxen.total()),
+        ),
+        (
+            OtDeluxeStoreItem::FoodLb,
+            (food_each * alive).saturating_sub(inventory.food_lbs),
+        ),
+        (
+            OtDeluxeStoreItem::ClothesSet,
+            (clothes_each * alive).saturating_sub(inventory.clothes_sets),
+        ),
+        (
+            OtDeluxeStoreItem::Wheel,
+            spares.saturating_sub(u16::from(inventory.spares_wheels)),
+        ),
+        (
+            OtDeluxeStoreItem::Axle,
+            spares.saturating_sub(u16::from(inventory.spares_axles)),
+        ),
+        (
+            OtDeluxeStoreItem::Tongue,
+            spares.saturating_sub(u16::from(inventory.spares_tongues)),
+        ),
+        (
+            OtDeluxeStoreItem::AmmoBox,
+            ammo_boxes.saturating_sub(boxes_held),
+        ),
+    ];
+    let mut cash = inventory.cash_cents;
+    let mut lines = Vec::new();
+    for (item, quantity) in wanted {
+        let price = price_cents_at_node(&policy.store, item, node).max(1);
+        let affordable = u16::try_from(cash / price).unwrap_or(u16::MAX);
+        let quantity = quantity.min(affordable);
+        if quantity == 0 {
+            continue;
+        }
+        cash -= price * u32::from(quantity);
+        lines.push(OtDeluxeStoreLineItem { item, quantity });
+    }
+    lines
+}
+
 const fn clamp_choice_index(index: usize, encounter: &dystrail_game::data::Encounter) -> usize {
     if encounter.choices.is_empty() {
         0
@@ -494,7 +584,9 @@ mod tests {
     use dystrail_game::data::{Choice, Effects, Encounter};
     use dystrail_game::journey::TravelDayKind;
     use dystrail_game::otdeluxe_state::{OtDeluxePartyMember, OtDeluxeRiverState};
-    use dystrail_game::{CrossingKind, OtDeluxeRiver, OtDeluxeTrailVariant, PendingCrossing};
+    use dystrail_game::{
+        CollapseCause, CrossingKind, Ending, OtDeluxeRiver, OtDeluxeTrailVariant, PendingCrossing,
+    };
     use std::collections::VecDeque;
 
     #[test]
@@ -530,29 +622,97 @@ mod tests {
         strategy: GameplayStrategy,
         seed: u64,
     ) -> SimulationSession {
-        let encounters = EncounterData::empty();
-        let camp_config = CampConfig::default();
-        let endgame_config = EndgameTravelCfg::default_config();
-        let boss_config = BossConfig::default();
-        let session = JourneySession::new_with_mechanics(
-            mechanics,
-            GameMode::Classic,
-            strategy_id_for(strategy),
-            seed,
-            encounters,
-            &endgame_config,
-            None,
+        SimulationSession::new(
+            SimulationConfig::new(GameMode::Classic, strategy, seed)
+                .with_max_days(10)
+                .with_mechanics(mechanics),
+            EncounterData::empty(),
+            CampConfig::default(),
+            &EndgameTravelCfg::default_config(),
+            BossConfig::default(),
+        )
+    }
+
+    fn play_deluxe_run(strategy: GameplayStrategy, seed: u64) -> GameState {
+        let mut session = SimulationSession::new(
+            SimulationConfig::new(GameMode::Classic, strategy, seed)
+                .with_max_days(400)
+                .with_mechanics(MechanicalPolicyId::OtDeluxe90s),
+            EncounterData::empty(),
+            CampConfig::default(),
+            &EndgameTravelCfg::default_config(),
+            BossConfig::default(),
         );
-        SimulationSession {
-            session,
-            camp_config,
-            endgame_config,
-            boss_config,
-            max_days: 10,
-            strategy,
-            conservative_heat_days: 0,
-            aggressive_heat_days: 0,
+        let mut policy = strategy.create_policy(seed);
+        for _ in 0..800 {
+            if session.advance(policy.as_mut()).game_ended {
+                break;
+            }
         }
+        session.into_state()
+    }
+
+    #[test]
+    fn deluxe_runs_end_only_by_arriving_or_losing_the_whole_party() {
+        let strategies = [
+            GameplayStrategy::Balanced,
+            GameplayStrategy::Conservative,
+            GameplayStrategy::Aggressive,
+            GameplayStrategy::ResourceManager,
+        ];
+        let mut arrivals = 0;
+        for strategy in strategies {
+            for seed in 1..=25_u64 {
+                let state = play_deluxe_run(strategy, seed);
+                let alive = state.ot_deluxe.party.alive_count();
+                let context = format!(
+                    "{strategy} seed {seed}: day {}, {:.0} miles, {alive} alive, ending {:?}",
+                    state.ot_deluxe.day, state.ot_deluxe.miles_traveled, state.ending
+                );
+                let arrived = state.ot_deluxe.miles_traveled >= state.trail_distance;
+                assert!(state.ending.is_some(), "run never ended: {context}");
+                assert!(
+                    arrived != (alive == 0),
+                    "run must end by arriving with survivors or by losing everyone: {context}"
+                );
+                if arrived {
+                    arrivals += 1;
+                    assert_eq!(state.ending, Some(Ending::BossVictory), "{context}");
+                    assert!(state.ot_deluxe.oxen.total() > 0, "{context}");
+                    assert!((90..=240).contains(&state.ot_deluxe.day), "{context}");
+                }
+            }
+        }
+        assert!(arrivals >= 50, "only {arrivals} of 100 runs arrived");
+    }
+
+    #[test]
+    fn deluxe_party_with_no_oxen_and_no_food_starves() {
+        let mut session = make_session(
+            MechanicalPolicyId::OtDeluxe90s,
+            GameplayStrategy::Balanced,
+            7,
+        );
+        session.max_days = 120;
+        session.state_mut().ot_deluxe.inventory.cash_cents = 0;
+        let mut policy = GameplayStrategy::Balanced.create_policy(7);
+        for _ in 0..200 {
+            if session.advance(policy.as_mut()).game_ended {
+                break;
+            }
+        }
+        let state = session.into_state();
+        assert_eq!(state.ot_deluxe.oxen.total(), 0);
+        assert_eq!(state.ot_deluxe.inventory.food_lbs, 0);
+        assert!(state.ot_deluxe.miles_traveled <= 0.0);
+        assert_eq!(state.ot_deluxe.party.alive_count(), 0);
+        assert_eq!(
+            state.ending,
+            Some(Ending::Collapse {
+                cause: CollapseCause::Hunger
+            })
+        );
+        assert!(state.ot_deluxe.day < 60, "day {}", state.ot_deluxe.day);
     }
 
     #[test]

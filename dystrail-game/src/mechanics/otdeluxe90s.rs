@@ -52,6 +52,9 @@ pub enum OtDeluxeRations {
 pub struct OtDeluxeRationsPolicy {
     pub food_lbs_per_person: [u16; 3],
     pub health_penalty: [i32; 3],
+    /// Daily health penalty when the wagon holds no food: twice bare bones, the
+    /// same ratio the 1985 game uses.
+    pub no_food_health_penalty: i32,
 }
 
 impl Default for OtDeluxeRationsPolicy {
@@ -59,6 +62,7 @@ impl Default for OtDeluxeRationsPolicy {
         Self {
             food_lbs_per_person: [3, 2, 1],
             health_penalty: [0, 5, 10],
+            no_food_health_penalty: 20,
         }
     }
 }
