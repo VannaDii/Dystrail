@@ -163,7 +163,7 @@ jobs:
       - name: Install audit/deny
         run: |
           cargo install cargo-audit --locked
-          cargo install cargo-deny --locked
+          cargo install cargo-deny --version 0.21.0 --locked
 
       - name: cargo audit
         run: cargo audit --file audit.toml --deny warnings
@@ -201,7 +201,7 @@ jobs:
 
       - name: Install trunk and wasm-pack
         run: |
-          cargo install trunk --locked
+          cargo install trunk --version 0.21.14 --locked
           cargo install wasm-pack --locked
 
       - name: Install wasm-opt (binaryen)
@@ -286,7 +286,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Install trunk
-        run: cargo install trunk --locked
+        run: cargo install trunk --version 0.21.14 --locked
 
       - name: Setup Node
         uses: actions/setup-node@v4
