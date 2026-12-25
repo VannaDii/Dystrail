@@ -851,10 +851,21 @@ mod tests {
                 let miles = run.state().ot_deluxe.miles_traveled;
                 let trades = trade_days(run.state());
                 let day = run.state().day;
+                let other_goods = other_goods(run.state());
                 let ended = run.advance(player.as_mut()).game_ended;
                 if stopped {
                     stopped_days += 1;
                     let state = run.state();
+                    if state.day > day {
+                        // It asks for the part alone, so a trade brings nothing else.
+                        assert!(
+                            self::other_goods(state)
+                                .iter()
+                                .zip(other_goods)
+                                .all(|(now, before)| *now <= before),
+                            "seed {seed}: a stopped party traded for something else"
+                        );
+                    }
                     assert!(
                         (state.ot_deluxe.miles_traveled - miles).abs() < f32::EPSILON,
                         "seed {seed}: the wagon moved on day {} with a broken part",
@@ -886,6 +897,17 @@ mod tests {
         }
         assert!(stopped_days > 0, "no run was ever stopped for a part");
         assert!(recoveries > 0, "no stopped wagon ever moved again");
+    }
+
+    fn other_goods(state: &GameState) -> [u32; 5] {
+        let inventory = &state.ot_deluxe.inventory;
+        [
+            u32::from(state.ot_deluxe.oxen.healthy),
+            u32::from(inventory.clothes_sets),
+            u32::from(inventory.bullets),
+            u32::from(inventory.food_lbs),
+            inventory.cash_cents,
+        ]
     }
 
     fn trade_days(state: &GameState) -> usize {
