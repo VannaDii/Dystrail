@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "物資が尽きた！",
     "traveled": "旅した",
+    "travel-blocked": "今日は荷馬車が進めない。",
     "trade": "取引した",
     "hunt": "狩りをした",
     "vehicle": {

@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "¡Suministros agotados!",
     "traveled": "Viajaste",
+    "travel-blocked": "La carreta no puede avanzar hoy.",
     "trade": "Intercambiaste",
     "hunt": "Cazaste",
     "vehicle": {

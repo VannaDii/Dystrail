@@ -64,9 +64,8 @@ pub use kernel::{
     KernelState, KernelTickInput, KernelTickOutput,
 };
 pub use mechanics::{
-    OtDeluxe90sPolicy, OtDeluxeAfflictionWeightOverride, OtDeluxeBreakdownPolicy,
-    OtDeluxeOccupation, OtDeluxePace, OtDeluxePolicyOverride, OtDeluxeRations,
-    OtDeluxeTrailVariant, OtDeluxeWeatherEffectsOverride,
+    OtDeluxe90sPolicy, OtDeluxeAfflictionWeightOverride, OtDeluxeOccupation, OtDeluxePace,
+    OtDeluxePolicyOverride, OtDeluxeRations, OtDeluxeTrailVariant, OtDeluxeWeatherEffectsOverride,
 };
 pub use otdeluxe_crossings::{
     OtDeluxeCrossingOptions, OtDeluxeCrossingOutcome, OtDeluxeCrossingResolution,

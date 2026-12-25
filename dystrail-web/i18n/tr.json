@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "Malzemeler tükendi!",
     "traveled": "Seyahat edildi",
+    "travel-blocked": "Araba bugün ilerleyemiyor.",
     "trade": "Takas edildi",
     "hunt": "Av yapıldı",
     "vehicle": {

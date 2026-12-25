@@ -7,10 +7,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::constants::{
-    PACE_BREAKDOWN_BLITZ, PACE_BREAKDOWN_HEATED, PACE_BREAKDOWN_STEADY,
-    VEHICLE_BREAKDOWN_BASE_CHANCE, VEHICLE_BREAKDOWN_WEAR_COEFFICIENT,
-};
 use crate::otdeluxe_state::{OtDeluxeRiver, OtDeluxeRiverBed};
 use crate::state::{Region, Season};
 use crate::weather::{Weather, WeatherEffects};
@@ -483,8 +479,11 @@ pub struct OtDeluxeNavigationPolicy {
 
 impl Default for OtDeluxeNavigationPolicy {
     fn default() -> Self {
+        // The 1985 manual says a lost, wrong or impassable trail "can completely halt
+        // progress on the trail for several days at a time" and lists getting snowbound
+        // among the random events. It gives no odds: the chance and the snow depth are ours.
         Self {
-            chance_per_day: 0.0,
+            chance_per_day: 0.02,
             lost_weight: 1,
             wrong_weight: 1,
             impassable_weight: 1,
@@ -493,7 +492,7 @@ impl Default for OtDeluxeNavigationPolicy {
             wrong_delay: OtDeluxeNavigationDelay::default(),
             impassable_delay: OtDeluxeNavigationDelay::default(),
             snowbound_delay: OtDeluxeNavigationDelay::default(),
-            snowbound_min_depth_in: 0.0,
+            snowbound_min_depth_in: 1.0,
         }
     }
 }
@@ -524,7 +523,9 @@ impl Default for OtDeluxeTravelPolicy {
             base_mpd_plains_steady_good: 20.0,
             terrain_mult_mountains: 0.5,
             sick_member_speed_penalty: 0.10,
-            snow_speed_penalty_per_in: 0.0,
+            // The manual: "snow on the ground: up to 100% loss of speed, depending on snow
+            // depth". The depth that stops the wagon, four inches, is ours.
+            snow_speed_penalty_per_in: 0.25,
             snow_speed_floor: 0.0,
             partial_ratio: Self::default_partial_ratio(),
         }
@@ -586,40 +587,6 @@ impl Default for OtDeluxeDallesPolicy {
             loss_ratio: 0.25,
             drownings_min: 1,
             drownings_max: 1,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct OtDeluxeBreakdownPolicy {
-    pub base: f32,
-    pub beta: f32,
-    pub pace_mult_steady: f32,
-    pub pace_mult_strenuous: f32,
-    pub pace_mult_grueling: f32,
-    pub max_chance: f32,
-}
-
-impl OtDeluxeBreakdownPolicy {
-    #[must_use]
-    pub const fn pace_multiplier(&self, pace: OtDeluxePace) -> f32 {
-        match pace {
-            OtDeluxePace::Steady => self.pace_mult_steady,
-            OtDeluxePace::Strenuous => self.pace_mult_strenuous,
-            OtDeluxePace::Grueling => self.pace_mult_grueling,
-        }
-    }
-}
-
-impl Default for OtDeluxeBreakdownPolicy {
-    fn default() -> Self {
-        Self {
-            base: VEHICLE_BREAKDOWN_BASE_CHANCE,
-            beta: VEHICLE_BREAKDOWN_WEAR_COEFFICIENT,
-            pace_mult_steady: PACE_BREAKDOWN_STEADY,
-            pace_mult_strenuous: PACE_BREAKDOWN_HEATED,
-            pace_mult_grueling: PACE_BREAKDOWN_BLITZ,
-            max_chance: 0.35,
         }
     }
 }
@@ -777,8 +744,6 @@ pub struct OtDeluxe90sPolicy {
     pub occupation_advantages: OtDeluxeOccupationAdvantages,
     pub oxen: OtDeluxeOxenPolicy,
     pub travel: OtDeluxeTravelPolicy,
-    #[serde(default)]
-    pub breakdown: OtDeluxeBreakdownPolicy,
     pub navigation: OtDeluxeNavigationPolicy,
     #[serde(default)]
     pub dalles: OtDeluxeDallesPolicy,
@@ -1093,7 +1058,6 @@ impl Default for OtDeluxe90sPolicy {
             occupation_advantages: OtDeluxeOccupationAdvantages::default(),
             oxen: OtDeluxeOxenPolicy::default(),
             travel: OtDeluxeTravelPolicy::default(),
-            breakdown: OtDeluxeBreakdownPolicy::default(),
             navigation: OtDeluxeNavigationPolicy::default(),
             dalles: OtDeluxeDallesPolicy::default(),
             health: OtDeluxeHealthPolicy::default(),
@@ -1234,7 +1198,7 @@ mod tests {
         assert_eq!(policy.actions.rest_days_max, 9);
         assert_eq!(policy.actions.trade_cost_days, 1);
         assert_eq!(policy.actions.hunt_cost_days, 1);
-        assert_f32_eq(policy.navigation.chance_per_day, 0.0);
+        assert_f32_eq(policy.navigation.chance_per_day, 0.02);
         assert_eq!(policy.navigation.lost_weight, 1);
         assert_eq!(policy.navigation.wrong_weight, 1);
         assert_eq!(policy.navigation.impassable_weight, 1);
@@ -1247,7 +1211,7 @@ mod tests {
         assert_eq!(policy.navigation.impassable_delay.max_days, 3);
         assert_eq!(policy.navigation.snowbound_delay.min_days, 1);
         assert_eq!(policy.navigation.snowbound_delay.max_days, 3);
-        assert_f32_eq(policy.navigation.snowbound_min_depth_in, 0.0);
+        assert_f32_eq(policy.navigation.snowbound_min_depth_in, 1.0);
 
         assert_eq!(policy.score.points_per_person_by_health.good, 500);
         assert_eq!(policy.score.divisor_cash_cents, 500);
@@ -1322,19 +1286,6 @@ mod tests {
         assert_f32_eq(effects.encounter_cap, 0.6);
         assert_f32_eq(effects.breakdown_mult, 1.3);
         assert_f32_eq(effects.rain_accum_delta, 0.5);
-    }
-
-    #[test]
-    fn breakdown_policy_pace_multiplier_covers_variants() {
-        let policy = OtDeluxeBreakdownPolicy::default();
-        assert_f32_eq(
-            policy.pace_multiplier(OtDeluxePace::Strenuous),
-            PACE_BREAKDOWN_HEATED,
-        );
-        assert_f32_eq(
-            policy.pace_multiplier(OtDeluxePace::Grueling),
-            PACE_BREAKDOWN_BLITZ,
-        );
     }
 
     #[test]

@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "Fournitures épuisées !",
     "traveled": "A voyagé",
+    "travel-blocked": "Le chariot ne peut pas avancer aujourd'hui.",
     "trade": "Échangé",
     "hunt": "Chassé",
     "vehicle": {

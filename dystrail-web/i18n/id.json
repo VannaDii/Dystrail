@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "Persediaan habis!",
     "traveled": "Bepergian",
+    "travel-blocked": "Kereta tidak bisa bergerak hari ini.",
     "trade": "Berdagang",
     "hunt": "Berburu",
     "vehicle": {

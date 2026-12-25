@@ -7,7 +7,6 @@
 pub mod otdeluxe90s;
 
 pub use otdeluxe90s::{
-    OtDeluxe90sPolicy, OtDeluxeAfflictionWeightOverride, OtDeluxeBreakdownPolicy,
-    OtDeluxeOccupation, OtDeluxePace, OtDeluxePolicyOverride, OtDeluxeRations,
-    OtDeluxeTrailVariant, OtDeluxeWeatherEffectsOverride,
+    OtDeluxe90sPolicy, OtDeluxeAfflictionWeightOverride, OtDeluxeOccupation, OtDeluxePace,
+    OtDeluxePolicyOverride, OtDeluxeRations, OtDeluxeTrailVariant, OtDeluxeWeatherEffectsOverride,
 };

@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "استنفدت الإمدادات!",
     "traveled": "سافرت",
+    "travel-blocked": "العربة لا تستطيع التحرك اليوم.",
     "trade": "تمت التجارة",
     "hunt": "تم الصيد",
     "vehicle": {

@@ -132,6 +132,7 @@
     },
     "supplies_depleted": "Supplies exhausted!",
     "traveled": "Traveled",
+    "travel-blocked": "The wagon cannot move today.",
     "trade": "Traded",
     "hunt": "Hunted",
     "boss": {

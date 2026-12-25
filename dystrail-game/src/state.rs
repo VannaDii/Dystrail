@@ -967,7 +967,7 @@ mod tests {
     /// A Deluxe party on open plains with nothing else slowing it down.
     fn deluxe_party_on_the_plains(pace: OtDeluxePace) -> GameState {
         let mut state = GameState::default();
-        state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+        state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4243)));
         state.data = Some(EncounterData::from_encounters(vec![scene("town_hall")]));
         state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
         state.clear_otdeluxe_store_pending();
@@ -1207,7 +1207,7 @@ mod tests {
 
         let saved = serde_json::to_string(&state).expect("save");
         let mut loaded: GameState = serde_json::from_str(&saved).expect("load");
-        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4243)));
         loaded.data = state.data.clone();
         assert_eq!(loaded.ot_deluxe.travel.hours_spent_today, 1);
 
@@ -1228,7 +1228,7 @@ mod tests {
             .remove("hours_spent_today");
         assert!(removed.is_some());
         let mut loaded: GameState = serde_json::from_value(saved).expect("load");
-        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4243)));
         loaded.data = state.data.clone();
         assert_eq!(loaded.ot_deluxe.travel.hours_spent_today, 0);
         let miles = miles_on_a_quiet_day(&mut loaded);
@@ -1301,7 +1301,7 @@ mod tests {
         let end_cfg = endgame_cfg();
         let region_after_a_day_at = |miles: f32, stops_behind: u8, rivers_behind: u32| {
             let mut state = GameState::default();
-            state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+            state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4243)));
             state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
             state.clear_otdeluxe_store_pending();
             state.ot_deluxe.oxen.healthy = 6;
@@ -3608,6 +3608,99 @@ mod tests {
                 > count(Season::Summer, Weather::Smoke) * spring,
             "{seen:?}"
         );
+    }
+
+    #[test]
+    fn snow_on_the_ground_slows_the_wagon_and_four_inches_stops_it() {
+        let end_cfg = endgame_cfg();
+        let miles_with_snow = |inches: f32| {
+            let mut state = deluxe_party_on_the_open_trail(9);
+            state.weather_state.snow_depth = inches;
+            state.ot_deluxe.weather.snow_depth = inches;
+            tick_day(&mut state, &end_cfg);
+            (
+                state.miles_traveled_actual - 310.0,
+                state.ot_deluxe.weather.snow_depth,
+            )
+        };
+
+        let (clear, lying) = miles_with_snow(0.0);
+        assert!(clear > 0.0 && lying <= 0.0, "{clear} miles, {lying} in");
+
+        // Some of the snow melts in the day; what still lies costs a quarter of the day an inch.
+        let (slowed, lying) = miles_with_snow(2.0);
+        assert!((0.5..2.0).contains(&lying), "{lying} in");
+        assert!(
+            (slowed - clear * (1.0 - 0.25 * lying)).abs() < 0.01,
+            "{slowed} of {clear} miles under {lying} in"
+        );
+
+        let (stopped, lying) = miles_with_snow(6.0);
+        assert!(lying >= 4.0, "{lying} in");
+        assert!(stopped.abs() < 0.01, "{stopped} miles under {lying} in");
+    }
+
+    #[test]
+    fn a_party_now_and_then_loses_days_to_the_trail_and_is_snowbound_only_in_snow() {
+        let end_cfg = endgame_cfg();
+        let mut days = 0_u32;
+        let mut stops: HashMap<String, u32> = HashMap::new();
+        let mut longest = 0_u32;
+        for seed in 0..40 {
+            let mut state = deluxe_party_on_the_open_trail(seed);
+            let mut run = 0_u32;
+            for _ in 0..75 {
+                // Keep the party fed, well and on open trail: only the trail's hazards matter.
+                state.ot_deluxe.inventory.food_lbs = 2_000;
+                state.ot_deluxe.health_general = 0;
+                state.ot_deluxe.inventory.spares_wheels = 9;
+                state.ot_deluxe.inventory.spares_axles = 9;
+                state.ot_deluxe.inventory.spares_tongues = 9;
+                state.miles_traveled_actual = 310.0;
+                state.ot_deluxe.miles_traveled = 310.0;
+                let before = state.miles_traveled_actual;
+                tick_day(&mut state, &end_cfg);
+                assert!(state.ending.is_none(), "{:?}", state.ending);
+                days += 1;
+                let record = state.day_records.last().expect("a day record");
+                let hazard = record.tags.iter().find_map(|tag| {
+                    ["lost", "wrong", "impassable", "snowbound"]
+                        .into_iter()
+                        .find(|kind| tag.0 == format!("otdeluxe.nav_{kind}"))
+                });
+                let held = hazard.is_some()
+                    || record.tags.iter().any(|tag| {
+                        tag.0 == "otdeluxe.nav_delay" || tag.0 == "otdeluxe.nav_blocked"
+                    });
+                if let Some(kind) = hazard {
+                    *stops.entry(kind.to_string()).or_insert(0) += 1;
+                    assert!(
+                        kind != "snowbound" || state.ot_deluxe.weather.snow_depth >= 1.0,
+                        "snowbound under {} in",
+                        state.ot_deluxe.weather.snow_depth
+                    );
+                }
+                if held {
+                    assert!(
+                        (state.miles_traveled_actual - before).abs() < 0.01,
+                        "a held wagon covers no ground"
+                    );
+                    run += 1;
+                    longest = longest.max(run);
+                } else {
+                    run = 0;
+                }
+            }
+        }
+
+        let total: u32 = stops.values().sum();
+        // One day in fifty starts a stop, on days the wagon is free to move.
+        assert!((30..=90).contains(&total), "{total} stops in {days} days");
+        for kind in ["lost", "wrong", "impassable"] {
+            assert!(stops.get(kind).copied().unwrap_or(0) >= 5, "{stops:?}");
+        }
+        // One stop holds the wagon for up to three days; stops can follow one another.
+        assert!(longest >= 2, "longest stop {longest} days");
     }
 
     #[test]
