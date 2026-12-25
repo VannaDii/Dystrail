@@ -578,9 +578,6 @@ impl<'a> TravelPhase<'a> {
             return (false, String::from(LOG_TRAVEL_BLOCKED), breakdown_started);
         }
 
-        if self.state.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
-            self.state.derive_otdeluxe_encounter_chance_today();
-        }
         let encounter_result = with_phase_guard(guard_bundle, RngPhase::EncounterTick, || {
             self.state
                 .process_encounter_flow(bundle_ref, breakdown_started)
@@ -1251,7 +1248,9 @@ mod tests {
     fn travel_phase_otdeluxe_runs_encounter_tick() {
         let mut state = otdeluxe_state_for_travel(1313);
         state.data = Some(sample_encounter_data());
-        state.weather_effects.encounter_delta = 1.0;
+        state.miles_traveled_actual = 130.0;
+        state.ot_deluxe.miles_traveled = 130.0;
+        state.ot_deluxe.route.current_node_index = 1;
 
         let outcome = TravelPhase::new(&mut state).run(&EndgameTravelCfg::default_config());
 

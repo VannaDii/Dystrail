@@ -507,12 +507,6 @@ pub struct OtDeluxeTravelPolicy {
     pub base_mpd_plains_steady_good: f32,
     pub terrain_mult_mountains: f32,
     pub sick_member_speed_penalty: f32,
-    #[serde(default = "OtDeluxeTravelPolicy::default_encounter_base_chance")]
-    pub encounter_base_chance: f32,
-    #[serde(default = "OtDeluxeTravelPolicy::default_encounter_floor")]
-    pub encounter_floor: f32,
-    #[serde(default = "OtDeluxeTravelPolicy::default_encounter_ceiling")]
-    pub encounter_ceiling: f32,
     #[serde(default)]
     pub snow_speed_penalty_per_in: f32,
     #[serde(default)]
@@ -527,9 +521,6 @@ impl Default for OtDeluxeTravelPolicy {
             base_mpd_plains_steady_good: 20.0,
             terrain_mult_mountains: 0.5,
             sick_member_speed_penalty: 0.10,
-            encounter_base_chance: Self::default_encounter_base_chance(),
-            encounter_floor: Self::default_encounter_floor(),
-            encounter_ceiling: Self::default_encounter_ceiling(),
             snow_speed_penalty_per_in: 0.0,
             snow_speed_floor: 0.0,
             partial_ratio: Self::default_partial_ratio(),
@@ -540,18 +531,6 @@ impl Default for OtDeluxeTravelPolicy {
 impl OtDeluxeTravelPolicy {
     const fn default_partial_ratio() -> f32 {
         0.5
-    }
-
-    const fn default_encounter_base_chance() -> f32 {
-        0.05
-    }
-
-    const fn default_encounter_floor() -> f32 {
-        0.0
-    }
-
-    const fn default_encounter_ceiling() -> f32 {
-        1.0
     }
 }
 
@@ -1201,9 +1180,6 @@ mod tests {
         assert_f32_eq(policy.travel.base_mpd_plains_steady_good, 20.0);
         assert_f32_eq(policy.travel.terrain_mult_mountains, 0.5);
         assert_f32_eq(policy.travel.sick_member_speed_penalty, 0.10);
-        assert_f32_eq(policy.travel.encounter_base_chance, 0.05);
-        assert_f32_eq(policy.travel.encounter_floor, 0.0);
-        assert_f32_eq(policy.travel.encounter_ceiling, 1.0);
         assert_eq!(policy.dalles.barlow_toll_road_cost_cents, 1_000);
         assert_eq!(policy.dalles.barlow_toll_road_time_days, 2);
         assert_eq!(policy.dalles.rafting_time_days, 2);
