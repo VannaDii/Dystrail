@@ -300,7 +300,7 @@ const fn default_pace() -> PaceId {
     PaceId::Steady
 }
 
-fn default_otdeluxe_policy() -> &'static OtDeluxe90sPolicy {
+pub(crate) fn default_otdeluxe_policy() -> &'static OtDeluxe90sPolicy {
     static POLICY: OnceLock<OtDeluxe90sPolicy> = OnceLock::new();
     POLICY.get_or_init(OtDeluxe90sPolicy::default)
 }

@@ -159,8 +159,16 @@ mod tests {
         };
         state.mods.occupation = Some(OtDeluxeOccupation::Banker);
 
-        let score = compute_score_with_policy(&state, &policy);
-        assert_eq!(score, 50);
+        // The wagon's 50, plus each of the two survivors by the party's health at the end:
+        // good 500, fair 400, poor 300, very poor 200.
+        for (health, expected) in [(0, 1050), (50, 850), (80, 650), (120, 450)] {
+            state.health_general = health;
+            assert_eq!(
+                compute_score_with_policy(&state, &policy),
+                expected,
+                "health {health}"
+            );
+        }
     }
 
     #[test]

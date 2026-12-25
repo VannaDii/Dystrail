@@ -423,6 +423,8 @@ pub struct OtDeluxeActionTimeCosts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OtDeluxeHuntPolicy {
     pub carry_cap_lbs_per_alive_member: u16,
+    /// The most a hunt brings back, however many are alive to carry it.
+    pub carry_cap_lbs_max: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -917,10 +919,11 @@ impl Default for OtDeluxeScorePolicy {
     fn default() -> Self {
         Self {
             points_per_person_by_health: OtDeluxeScorePointsPerPersonByHealth {
+                // The original's published scoring table.
                 good: 500,
-                fair: 0,
-                poor: 0,
-                very_poor: 0,
+                fair: 400,
+                poor: 300,
+                very_poor: 200,
             },
             points_wagon: 50,
             points_ox: 4,
@@ -983,7 +986,10 @@ impl Default for OtDeluxeActionTimeCosts {
 impl Default for OtDeluxeHuntPolicy {
     fn default() -> Self {
         Self {
+            // Published guides to the later versions: 100 lb hunting alone, 200 lb with
+            // company.
             carry_cap_lbs_per_alive_member: 100,
+            carry_cap_lbs_max: 200,
         }
     }
 }
@@ -1221,6 +1227,11 @@ mod tests {
         assert_f32_eq(policy.navigation.snowbound_min_depth_in, 1.0);
 
         assert_eq!(policy.score.points_per_person_by_health.good, 500);
+        assert_eq!(policy.score.points_per_person_by_health.fair, 400);
+        assert_eq!(policy.score.points_per_person_by_health.poor, 300);
+        assert_eq!(policy.score.points_per_person_by_health.very_poor, 200);
+        assert_eq!(policy.hunt.carry_cap_lbs_per_alive_member, 100);
+        assert_eq!(policy.hunt.carry_cap_lbs_max, 200);
         assert_eq!(policy.score.divisor_cash_cents, 500);
     }
 
