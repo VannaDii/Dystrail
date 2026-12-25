@@ -132,31 +132,21 @@ mod tests {
 
     #[test]
     fn a_hunt_brings_back_100_lb_alone_and_200_lb_with_company() {
-        let most_brought_back = |names: &[&str]| {
-            (0..200_u8)
-                .map(|seed| {
-                    let mut state = GameState::default();
-                    state.ot_deluxe.party = OtDeluxePartyState::from_names(names.iter().copied());
-                    state.ot_deluxe.inventory.bullets = 40;
-                    state.ot_deluxe.inventory.food_lbs = 0;
-                    let mut rng = rand::rngs::SmallRng::from_seed([seed; 32]);
-                    let outcome = resolve_hunt_with_rng(&mut state, &mut rng);
-                    let HuntOutcome::Success {
-                        food_gained_lbs, ..
-                    } = outcome
-                    else {
-                        panic!("expected a hunt, got {outcome:?}");
-                    };
-                    assert_eq!(state.ot_deluxe.inventory.food_lbs, food_gained_lbs);
-                    food_gained_lbs
-                })
-                .max()
+        // The best day's shooting: all 40 bullets at 6 lb each, 240 lb on the ground.
+        let best_haul = |names: &[&str]| {
+            let mut state = GameState::default();
+            state.ot_deluxe.party = OtDeluxePartyState::from_names(names.iter().copied());
+            state.ot_deluxe.inventory.bullets = 40;
+            state.ot_deluxe.inventory.food_lbs = 0;
+            let mut rng = rand::rngs::mock::StepRng::new(u64::MAX, 0);
+            let outcome = resolve_hunt_with_rng(&mut state, &mut rng);
+            assert_eq!(state.ot_deluxe.inventory.bullets, 0, "{outcome:?}");
+            state.ot_deluxe.inventory.food_lbs
         };
 
-        // A full day's shooting can bring down 240 lb.
-        assert_eq!(most_brought_back(&["A"]), Some(100));
-        assert_eq!(most_brought_back(&["A", "B"]), Some(200));
-        assert_eq!(most_brought_back(&["A", "B", "C", "D", "E"]), Some(200));
+        assert_eq!(best_haul(&["A"]), 100);
+        assert_eq!(best_haul(&["A", "B"]), 200);
+        assert_eq!(best_haul(&["A", "B", "C", "D", "E"]), 200);
     }
 
     #[test]
