@@ -13,6 +13,19 @@ pub struct CampState {
     pub rest_cooldown: u32,
     pub forage_cooldown: u32,
     pub repair_cooldown: u32,
+    /// Deluxe rules: gathering food asked for today, done when the day is played.
+    #[serde(default)]
+    pub forage_request: Option<ForageKind>,
+}
+
+/// The two ways to gather food by the trail on the Deluxe rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForageKind {
+    /// A little food, at no cost but the time.
+    Forage,
+    /// Twice the food, at a cost to the party's health.
+    Glean,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -164,6 +177,19 @@ pub fn camp_forage_with_endgame(
     cfg: &CampConfig,
     endgame_cfg: &EndgameTravelCfg,
 ) -> CampOutcome {
+    if gs.mechanical_policy == crate::MechanicalPolicyId::OtDeluxe90s {
+        // On the Deluxe rules foraging takes two hours of the next day played, not a day.
+        let message = if gs.request_otdeluxe_forage(ForageKind::Forage) {
+            "log.camp.forage"
+        } else {
+            "log.camp.forage.cooldown"
+        };
+        return CampOutcome {
+            message: String::from(message),
+            rested: false,
+            supplies_delta: 0,
+        };
+    }
     let forage_cfg = &cfg.forage;
     if forage_cfg.day == 0 || forage_cfg.supplies == 0 {
         return CampOutcome {

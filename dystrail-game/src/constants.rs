@@ -216,3 +216,11 @@ pub(crate) const PACE_BREAKDOWN_HEATED: f32 = 1.0;
 pub(crate) const PACE_BREAKDOWN_BLITZ: f32 = 1.10;
 
 pub(crate) const PERMIT_REQUIRED_TAGS: &[&str] = &["permit", "press_pass"];
+
+// Foraging on the Deluxe rules. Deluxe has no foraging, so these are our numbers; the hours
+// and the wait are the current game's.
+pub(crate) const FORAGE_HOURS: u8 = 2;
+pub(crate) const FORAGE_FOOD_LBS: i32 = 30;
+pub(crate) const GLEAN_FOOD_LBS: i32 = 60;
+pub(crate) const GLEAN_HEALTH_COST: i32 = 10;
+pub(crate) const FORAGE_WAIT_DAYS: u32 = 3;
