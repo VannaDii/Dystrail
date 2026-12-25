@@ -4418,17 +4418,17 @@ mod tests {
         let pair = |role: &str, name: &str| (role.to_string(), name.to_string());
 
         // The player is the Lobbyist, names themself and one companion, and leaves the
-        // rest blank.
+        // rest blank or as spaces.
         let lobbyist = real_role("lobbyist");
         let mut state = GameState::default();
         state.apply_persona(&lobbyist);
-        state.set_party("Vanna", vec!["", "Robin"]);
+        state.set_party("Ada", vec!["   ", "Robin"]);
         let (stats, budget_cents) = (state.stats.clone(), state.budget_cents);
         state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
         assert_eq!(
             roles_and_names(&state),
             vec![
-                pair("lobbyist", "Vanna"),
+                pair("lobbyist", "Ada"),
                 pair("journalist", "Dana"),
                 pair("whistleblower", "Robin"),
                 pair("staffer", "Pat"),

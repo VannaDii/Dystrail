@@ -25,7 +25,7 @@ _What if Oregon Trail took a wrong turn and ended up in DC?_
 ## ✨ Features
 
 - **SNES-lite 16-bit style** palette and sprites.
-- **Six unique personas** with distinct starting stats and gameplay modifiers.
+- **Five unique personas** with distinct starting stats and gameplay modifiers.
 - **Comprehensive survival mechanics**: supplies, sanity, credibility, morale, allies, budget.
 - **Dynamic weather and pacing systems** affecting travel and resource consumption.
 - **Vehicle breakdown system** with realistic maintenance and repair mechanics.
@@ -122,15 +122,15 @@ Edit `dystrail-web/static/assets/data/game.json`:
 }
 ```
 
-### Adding Personas
+### Editing Personas
 
-Edit `dystrail-web/static/assets/data/personas.json`:
+The five travellers are fixed, so personas are edited, not added. Change one in `dystrail-web/static/assets/data/personas.json`:
 
 ```json
 {
-  "my_persona": {
-    "name": "My Persona",
-    "desc": "A custom character with unique abilities.",
+  "staffer": {
+    "name": "Staffer",
+    "desc": "Knows which door the memo went through.",
     "score_mult": 1.0,
     "start": { "supplies": 18, "credibility": 6, "sanity": 10, "morale": 5, "allies": 1, "budget": 110 },
     "mods": { "receipt_find_pct": 5 }
@@ -190,7 +190,7 @@ Add translations to `dystrail-web/i18n/{language}.json` files. Use `en.json` as 
 ### Phase 1 (Current)
 
 - ✅ Core game mechanics and survival systems
-- ✅ Persona system with 6 unique characters
+- ✅ Persona system with 5 unique characters
 - ✅ Comprehensive UI with accessibility features
 - ✅ Internationalization (20 languages)
 - ✅ Save/load system with multiple slots
