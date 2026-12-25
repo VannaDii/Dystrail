@@ -587,7 +587,7 @@ fn pacing_and_personas_cover_fallbacks() {
     assert_eq!(fallback.id, PaceId::Steady.as_str());
 
     let personas = load_personas();
-    assert!(personas.get_by_id("organizer").is_some());
+    assert!(personas.get_by_id("staffer").is_some());
     assert!(personas.get_by_id("missing").is_none());
     assert!(PersonasList::from_json("{]").is_err());
 }

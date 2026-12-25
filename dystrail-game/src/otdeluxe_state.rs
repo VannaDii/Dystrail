@@ -142,7 +142,22 @@ pub struct OtDeluxePartyMember {
     pub illness_id: Option<String>,
     #[serde(default)]
     pub injury_id: Option<String>,
+    /// Which of the five travellers this is. Only the leader's role sets money and perks.
+    #[serde(default)]
+    pub role: Option<String>,
 }
+
+/// The five who always travel, in their fixed order, with their default names.
+pub const TRAVELLERS: [(&str, &str); 5] = [
+    ("journalist", "Dana"),
+    ("whistleblower", "Wren"),
+    ("lobbyist", "Brett"),
+    ("staffer", "Pat"),
+    ("satirist", "Casey"),
+];
+
+/// The role a party is led by when the player's own is not one of the five.
+pub const DEFAULT_LEADER_ROLE: &str = "staffer";
 
 impl OtDeluxePartyMember {
     #[must_use]
@@ -154,6 +169,7 @@ impl OtDeluxePartyMember {
             injured_days_remaining: 0,
             illness_id: None,
             injury_id: None,
+            role: None,
         }
     }
 
@@ -226,6 +242,41 @@ impl OtDeluxePartyState {
         for name in names {
             members.push(OtDeluxePartyMember::new(name.into()));
         }
+        Self { members }
+    }
+
+    /// The five travellers, the leader's role first and the rest in their fixed order.
+    /// A name left blank becomes that traveller's default name.
+    #[must_use]
+    pub fn of_travellers(leader_role: Option<&str>, names: &[String]) -> Self {
+        let leader = TRAVELLERS
+            .iter()
+            .find(|(role, _)| Some(*role) == leader_role)
+            .or_else(|| {
+                TRAVELLERS
+                    .iter()
+                    .find(|(role, _)| *role == DEFAULT_LEADER_ROLE)
+            });
+        let rest = TRAVELLERS
+            .iter()
+            .filter(|traveller| Some(*traveller) != leader);
+        let members = leader
+            .into_iter()
+            .chain(rest)
+            .enumerate()
+            .map(|(seat, (role, default_name))| {
+                let given = names.get(seat).map_or("", |name| name.trim());
+                let name = if given.is_empty() {
+                    default_name
+                } else {
+                    given
+                };
+                OtDeluxePartyMember {
+                    role: Some((*role).to_string()),
+                    ..OtDeluxePartyMember::new(name)
+                }
+            })
+            .collect();
         Self { members }
     }
 

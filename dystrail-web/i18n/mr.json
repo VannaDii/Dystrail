@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% स्टोअर"
     },
     "mult": "गुणक ×{mult}",
-    "organizer": {
-      "desc": "मनोबल आणि मित्र तयार करते.",
-      "name": "संघटक"
-    },
     "preview": "सुरुवात: पुरवठा {sup} · विश्वास {cred} · बुद्धी {san} · मनोबल {mor} · मित्र {allies} · बजेट ${budget}",
     "preview_wait": "तपशील पाहण्यासाठी व्यक्तिमत्त्व निवडा.",
     "satirist": {

@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% Magasin"
     },
     "mult": "Multiplicateur ×{mult}",
-    "organizer": {
-      "desc": "Fait grandir le moral et les alliés.",
-      "name": "Organisateur"
-    },
     "preview": "Départ : Fournitures {sup} · Créd {cred} · San {san} · Mor {mor} · Alliés {allies} · Budget ${budget}",
     "preview_wait": "Sélectionnez une persona pour voir les détails.",
     "satirist": {

@@ -111,7 +111,7 @@ mod tests {
     fn store_props_equality_compares_budget_and_persona() {
         let base_state = GameState {
             budget_cents: 100,
-            persona_id: Some(String::from("organizer")),
+            persona_id: Some(String::from("staffer")),
             ..GameState::default()
         };
         let props_a = OutfittingStoreProps {

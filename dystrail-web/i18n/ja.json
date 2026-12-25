@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% 店"
     },
     "mult": "倍率 ×{mult}",
-    "organizer": {
-      "desc": "士気と仲間を増やす。",
-      "name": "オーガナイザー"
-    },
     "preview": "開始: 物資 {sup} · 信用 {cred} · 正気 {san} · 士気 {mor} · 仲間 {allies} · 予算 ${budget}",
     "preview_wait": "役割を選ぶと詳細が表示されます。",
     "satirist": {

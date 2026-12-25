@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% متجر"
     },
     "mult": "المضاعف ×{mult}",
-    "organizer": {
-      "desc": "يبني المعنويات والحلفاء.",
-      "name": "منظم"
-    },
     "preview": "البداية: مؤن {sup} · مصداقية {cred} · عقل {san} · معنويات {mor} · حلفاء {allies} · الميزانية ${budget}",
     "preview_wait": "اختر شخصية لعرض التفاصيل.",
     "satirist": {

@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% Laden"
     },
     "mult": "Multiplikator ×{mult}",
-    "organizer": {
-      "desc": "Baut Moral und Verbündete auf.",
-      "name": "Organisator"
-    },
     "preview": "Start: Vorräte {sup} · Glaub {cred} · Ver {san} · Mor {mor} · Verbündete {allies} · Budget ${budget}",
     "preview_wait": "Wählen Sie eine Persona, um Details zu sehen.",
     "satirist": {

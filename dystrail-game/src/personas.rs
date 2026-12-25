@@ -87,7 +87,6 @@ impl PersonasList {
         let map: std::collections::HashMap<String, PersonaNoId> = serde_json::from_str(json)?;
         let order = [
             "journalist",
-            "organizer",
             "whistleblower",
             "lobbyist",
             "staffer",

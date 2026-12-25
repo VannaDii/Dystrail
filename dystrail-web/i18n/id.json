@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% Toko"
     },
     "mult": "Pengali ×{mult}",
-    "organizer": {
-      "desc": "Membangun moral dan sekutu.",
-      "name": "Organisator"
-    },
     "preview": "Mulai: Persediaan {sup} · Kredib {cred} · Waras {san} · Mor {mor} · Sekutu {allies} · Budget ${budget}",
     "preview_wait": "Pilih persona untuk melihat detail.",
     "satirist": {

@@ -15,7 +15,7 @@ fn baseline_summary() -> ResultSummary {
         epilogue_key: "result.epilogue.victory".into(),
         ending_cause: None,
         seed: "CL-TEST90".into(),
-        persona_key: Some("persona.organizer.name".into()),
+        persona_key: Some("persona.staffer.name".into()),
         persona_name: None,
         mult_str: "1.00×".into(),
         mode_key: "mode.classic".into(),
@@ -150,7 +150,7 @@ fn interpolate_template_includes_summary_fields() {
         "Heading",
     );
     assert!(text.contains(&summary.seed));
-    assert!(text.contains("Organizer"));
+    assert!(text.contains("Staffer"));
     assert!(text.contains("Classic"));
     assert!(text.contains("Heading"));
 }

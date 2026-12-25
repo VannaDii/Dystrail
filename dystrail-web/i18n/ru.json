@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% Магазин"
     },
     "mult": "Множитель ×{mult}",
-    "organizer": {
-      "desc": "Укрепляет мораль и союзников.",
-      "name": "Организатор"
-    },
     "preview": "Старт: Запасы {sup} · Кред {cred} · Разум {san} · Мораль {mor} · Союзники {allies} · Бюджет ${budget}",
     "preview_wait": "Выберите персону для подробностей.",
     "satirist": {

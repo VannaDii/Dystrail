@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% Mağaza"
     },
     "mult": "Çarpan ×{mult}",
-    "organizer": {
-      "desc": "Moral ve müttefik oluşturur.",
-      "name": "Organizatör"
-    },
     "preview": "Başlangıç: Malzeme {sup} · Güven {cred} · Akıl {san} · Moral {mor} · Müttefik {allies} · Bütçe ${budget}",
     "preview_wait": "Detayları görmek için bir persona seçin.",
     "satirist": {

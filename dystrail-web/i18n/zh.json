@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% 商店"
     },
     "mult": "分数乘数 ×{mult}",
-    "organizer": {
-      "desc": "建立士气与盟友。",
-      "name": "组织者"
-    },
     "preview": "起始：补给 {sup} · 信誉 {cred} · 理智 {san} · 士气 {mor} · 盟友 {allies} · 预算 ${budget}",
     "preview_wait": "选择身份以查看详情。",
     "satirist": {

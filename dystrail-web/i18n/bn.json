@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% দোকান"
     },
     "mult": "গুণক ×{mult}",
-    "organizer": {
-      "desc": "মনোবল ও মিত্র বাড়ায়।",
-      "name": "সংগঠক"
-    },
     "preview": "শুরু: সরঞ্জাম {sup} · ক্রেড {cred} · মানসিকতা {san} · মনোবল {mor} · মিত্র {allies} · বাজেট ${budget}",
     "preview_wait": "বিস্তারিত দেখতে চরিত্র বাছুন।",
     "satirist": {
