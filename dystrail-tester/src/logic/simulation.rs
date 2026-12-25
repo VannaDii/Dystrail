@@ -160,10 +160,13 @@ impl SimulationSession {
         }
 
         self.queue_boss_rest();
-        if self.session.state().otdeluxe_wagon_needs_part() {
-            // A stopped wagon can only get its part by trading, a day at a time.
-            self.session.state_mut().intent.pending = DayIntent::Trade;
+        if let Some(part) = self.session.state().otdeluxe_part_to_trade_for() {
+            // A stopped wagon asks for its part, a day at a time, and takes any offer.
+            let intent = &mut self.session.state_mut().intent;
+            intent.pending = DayIntent::Trade;
+            intent.trade_request = Some(part);
             let outcome = self.session.tick_day();
+            self.session.state_mut().accept_trade_offer();
             return self.finalize_outcome(outcome, None);
         }
         if let Some(outcome) = self.try_forage_day() {

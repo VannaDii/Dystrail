@@ -11,6 +11,9 @@ const TRADE_MAX_CLOTHES: u32 = 5;
 const TRADE_MAX_BULLETS: u32 = 80;
 const TRADE_MAX_FOOD_LBS: u32 = 100;
 const TRADE_MAX_CASH_CENTS: u32 = 2_000;
+/// Our number, not Deluxe's, which publishes no odds: one day in this many, nobody will trade
+/// for what the party asks for. Tuned with the rest of the balance.
+const TRADE_NO_TRADER_ONE_IN: u32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -57,6 +60,8 @@ pub struct TradeOffer {
 #[serde(rename_all = "snake_case")]
 pub enum TradeResolution {
     Accepted,
+    /// A trader made an offer for what the party asked for; the party has yet to answer.
+    Offered,
     NoOffer,
     Unaffordable,
 }
@@ -73,6 +78,13 @@ impl TradeOutcome {
         Self {
             offer: None,
             resolution: TradeResolution::NoOffer,
+        }
+    }
+
+    const fn offered(offer: TradeOffer) -> Self {
+        Self {
+            offer: Some(offer),
+            resolution: TradeResolution::Offered,
         }
     }
 }
@@ -98,6 +110,94 @@ pub fn resolve_trade_with_rng(state: &mut GameState, rng: &mut impl Rng) -> Trad
 pub fn resolve_trade(state: &mut GameState) -> TradeOutcome {
     let offer = generate_offer_deterministic(state);
     apply_offer(state, offer)
+}
+
+/// A day spent asking for one item. The seed decides whether a trader turns up and what they
+/// want for it, out of what the party holds. Nothing changes hands until the offer is accepted.
+#[must_use]
+pub fn offer_for_request_with_rng(
+    state: &mut GameState,
+    wanted: TradeGoodKind,
+    rng: &mut impl Rng,
+) -> TradeOutcome {
+    if rng.gen_range(0..TRADE_NO_TRADER_ONE_IN) == 0 {
+        return TradeOutcome::no_offer();
+    }
+    let give_candidates = goods_to_give_for(state, wanted);
+    if give_candidates.is_empty() {
+        return TradeOutcome::no_offer();
+    }
+    let give_roll = rng.gen_range(0..give_candidates.len());
+    let give_kind = give_candidates[give_roll];
+    record_trade_trace(
+        state,
+        "otdeluxe.trade.give",
+        give_roll,
+        &give_candidates,
+        give_kind,
+    );
+    TradeOutcome::offered(TradeOffer {
+        give: TradeGood {
+            kind: give_kind,
+            amount: generate_give_amount(rng, state, give_kind),
+        },
+        receive: TradeGood {
+            kind: wanted,
+            amount: generate_receive_amount(rng, wanted),
+        },
+    })
+}
+
+/// The same day without a seed: a trader always turns up and wants the first thing the party
+/// holds.
+#[must_use]
+pub fn offer_for_request(state: &GameState, wanted: TradeGoodKind) -> TradeOutcome {
+    goods_to_give_for(state, wanted)
+        .first()
+        .map_or_else(TradeOutcome::no_offer, |give_kind| {
+            TradeOutcome::offered(TradeOffer {
+                give: TradeGood {
+                    kind: *give_kind,
+                    amount: minimum_amount(state, *give_kind),
+                },
+                receive: TradeGood {
+                    kind: wanted,
+                    amount: amount_bounds(wanted).0,
+                },
+            })
+        })
+}
+
+fn goods_to_give_for(state: &GameState, wanted: TradeGoodKind) -> Vec<TradeGoodKind> {
+    TRADE_GOODS
+        .iter()
+        .copied()
+        .filter(|kind| *kind != wanted && available_amount(state, *kind) > 0)
+        .collect()
+}
+
+impl GameState {
+    /// Take the offer a trader made for the item the party asked for.
+    /// Returns whether the goods changed hands.
+    pub fn accept_trade_offer(&mut self) -> bool {
+        let Some(offer) = self.intent.trade_offer.take() else {
+            return false;
+        };
+        if !subtract_good(self, offer.give) {
+            return false;
+        }
+        add_good(self, offer.receive);
+        // A part the stopped wagon was waiting for is fitted as soon as it is on board.
+        if self.mechanical_policy == crate::MechanicalPolicyId::OtDeluxe90s {
+            self.resolve_breakdown();
+        }
+        true
+    }
+
+    /// Turn the trader's offer down. The day is spent either way.
+    pub const fn decline_trade_offer(&mut self) {
+        self.intent.trade_offer = None;
+    }
 }
 
 fn generate_offer_with_rng(state: &mut GameState, rng: &mut impl Rng) -> Option<TradeOffer> {
@@ -253,7 +353,7 @@ fn apply_offer(state: &mut GameState, offer: Option<TradeOffer>) -> TradeOutcome
     }
 }
 
-fn available_amount(state: &GameState, kind: TradeGoodKind) -> u32 {
+pub(crate) fn available_amount(state: &GameState, kind: TradeGoodKind) -> u32 {
     match kind {
         TradeGoodKind::Oxen => u32::from(state.ot_deluxe.oxen.healthy),
         TradeGoodKind::Clothes => u32::from(state.ot_deluxe.inventory.clothes_sets),

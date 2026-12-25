@@ -428,14 +428,24 @@ impl<'a> IntentPhase<'a> {
     fn handle_trade_intent(&mut self) -> (bool, String, bool) {
         self.state.intent.pending = DayIntent::Continue;
         self.state.intent.rest_days_remaining = 0;
+        let wanted = self.state.intent.trade_request.take();
         let rng_bundle = self.state.rng_bundle.clone();
         let outcome = if let Some(bundle) = rng_bundle.as_ref() {
             let _guard = bundle.phase_guard_for(RngPhase::TradeTick);
             let mut rng = bundle.trade();
-            trade::resolve_trade_with_rng(self.state, &mut *rng)
+            match wanted {
+                Some(wanted) => trade::offer_for_request_with_rng(self.state, wanted, &mut *rng),
+                None => trade::resolve_trade_with_rng(self.state, &mut *rng),
+            }
         } else {
-            trade::resolve_trade(self.state)
+            match wanted {
+                Some(wanted) => trade::offer_for_request(self.state, wanted),
+                None => trade::resolve_trade(self.state),
+            }
         };
+        if outcome.resolution == trade::TradeResolution::Offered {
+            self.state.intent.trade_offer = outcome.offer;
+        }
         // A part the stopped wagon was waiting for is fitted as soon as it is on board.
         // The trade took the whole day, so the fitting takes no more of it.
         if self.state.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
@@ -867,6 +877,7 @@ mod tests {
             intent: IntentState {
                 pending: DayIntent::Rest,
                 rest_days_remaining: 1,
+                ..IntentState::default()
             },
             ..GameState::default()
         };
@@ -883,6 +894,7 @@ mod tests {
             intent: IntentState {
                 pending: DayIntent::Trade,
                 rest_days_remaining: 0,
+                ..IntentState::default()
             },
             ..state_with_rng(6)
         };
@@ -898,6 +910,7 @@ mod tests {
             intent: IntentState {
                 pending: DayIntent::Hunt,
                 rest_days_remaining: 0,
+                ..IntentState::default()
             },
             ot_deluxe: OtDeluxeState {
                 inventory: OtDeluxeInventory {
@@ -923,6 +936,7 @@ mod tests {
             intent: IntentState {
                 pending: DayIntent::Rest,
                 rest_days_remaining: 12,
+                ..IntentState::default()
             },
             ..GameState::default()
         };
@@ -934,6 +948,7 @@ mod tests {
             intent: IntentState {
                 pending: DayIntent::Rest,
                 rest_days_remaining: 0,
+                ..IntentState::default()
             },
             ..GameState::default()
         };

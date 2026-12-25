@@ -3240,6 +3240,137 @@ mod tests {
         assert!(fitted > 0, "no trade ever brought the part");
     }
 
+    fn goods_held(state: &GameState) -> Vec<u32> {
+        use crate::trade::TradeGoodKind as Kind;
+        // Food is left out: the party eats some every day.
+        [
+            Kind::Oxen,
+            Kind::Clothes,
+            Kind::Bullets,
+            Kind::Wheel,
+            Kind::Axle,
+            Kind::Tongue,
+            Kind::Cash,
+        ]
+        .map(|kind| crate::trade::available_amount(state, kind))
+        .to_vec()
+    }
+
+    fn spend_a_day_asking_for(state: &mut GameState, wanted: crate::trade::TradeGoodKind) {
+        state.intent.pending = DayIntent::Trade;
+        state.intent.trade_request = Some(wanted);
+        tick_day(state, &endgame_cfg());
+    }
+
+    #[test]
+    fn asking_for_an_item_costs_a_day_and_changes_nothing_until_the_party_says_yes() {
+        use crate::trade::{TradeGoodKind, available_amount};
+        let (mut offers, mut empty_days) = (0, 0);
+        for seed in 1..=40 {
+            let mut state = deluxe_party_on_the_open_trail(seed);
+            let (day, miles, held) = (state.day, state.miles_traveled_actual, goods_held(&state));
+
+            spend_a_day_asking_for(&mut state, TradeGoodKind::Axle);
+
+            assert_eq!(state.day, day + 1, "seed {seed}: asking takes one day");
+            assert!((state.miles_traveled_actual - miles).abs() < f32::EPSILON);
+            assert_eq!(state.intent.pending, DayIntent::Continue);
+            assert_eq!(state.intent.trade_request, None);
+            assert_eq!(goods_held(&state), held, "seed {seed}: goods moved early");
+            let Some(offer) = state.intent.trade_offer else {
+                empty_days += 1;
+                assert!(!state.accept_trade_offer());
+                assert_eq!(goods_held(&state), held);
+                continue;
+            };
+            offers += 1;
+            assert_eq!(offer.receive.kind, TradeGoodKind::Axle);
+            assert_eq!(offer.receive.amount, 1);
+            assert_ne!(offer.give.kind, TradeGoodKind::Axle);
+            let give_before = available_amount(&state, offer.give.kind);
+            assert!(offer.give.amount > 0 && offer.give.amount <= give_before);
+
+            assert!(state.accept_trade_offer());
+
+            assert_eq!(state.ot_deluxe.inventory.spares_axles, 1);
+            assert_eq!(
+                available_amount(&state, offer.give.kind),
+                give_before - offer.give.amount
+            );
+            assert_eq!(state.intent.trade_offer, None);
+            assert!(!state.accept_trade_offer(), "an offer is taken once");
+        }
+        assert!(offers > empty_days, "a trader turns up on most days");
+        assert!(empty_days > 0, "some days nobody will trade");
+    }
+
+    #[test]
+    fn an_offer_can_be_turned_down_and_is_gone_the_next_day() {
+        use crate::trade::TradeGoodKind;
+        let mut declined = deluxe_party_on_the_open_trail(2);
+        spend_a_day_asking_for(&mut declined, TradeGoodKind::Bullets);
+        assert!(declined.intent.trade_offer.is_some());
+        let held = goods_held(&declined);
+        declined.decline_trade_offer();
+        assert!(!declined.accept_trade_offer());
+        assert_eq!(goods_held(&declined), held);
+
+        let mut ignored = deluxe_party_on_the_open_trail(2);
+        spend_a_day_asking_for(&mut ignored, TradeGoodKind::Bullets);
+        assert!(ignored.intent.trade_offer.is_some());
+        let spares_before = spares(&ignored);
+        tick_day(&mut ignored, &endgame_cfg());
+        assert_eq!(ignored.intent.trade_offer, None);
+        assert!(!ignored.accept_trade_offer());
+        assert_eq!(spares(&ignored), spares_before);
+    }
+
+    #[test]
+    fn a_stopped_wagon_asks_for_its_part_and_moves_once_it_accepts_the_offer() {
+        let mut state = deluxe_party_on_the_open_trail(5);
+        break_a_wagon_part(&mut state, "unrepairable");
+        let part = state
+            .otdeluxe_part_to_trade_for()
+            .expect("the wagon is stopped for a part");
+        let mut days = 0;
+        while state.intent.trade_offer.is_none() {
+            spend_a_day_asking_for(&mut state, part);
+            days += 1;
+            assert!(days < 20, "no trader ever turned up");
+        }
+        assert_eq!(
+            state.intent.trade_offer.expect("an offer").receive.kind,
+            part
+        );
+        assert!(
+            state.breakdown.is_some(),
+            "nothing is fitted before the yes"
+        );
+
+        assert!(state.accept_trade_offer());
+
+        assert!(state.breakdown.is_none());
+        assert_eq!(state.otdeluxe_part_to_trade_for(), None);
+        assert_eq!(spares(&state), [0, 0, 0]);
+        assert_eq!(
+            state.ot_deluxe.travel.wagon_state,
+            OtDeluxeWagonState::Moving
+        );
+        let miles = state.miles_traveled_actual;
+        tick_day(&mut state, &endgame_cfg());
+        assert!(state.miles_traveled_actual > miles, "the wagon moves again");
+    }
+
+    #[test]
+    fn a_save_from_before_trade_requests_still_loads() {
+        let intent: IntentState =
+            serde_json::from_str(r#"{"pending":"trade","rest_days_remaining":0}"#)
+                .expect("an older save loads");
+        assert_eq!(intent.pending, DayIntent::Trade);
+        assert_eq!(intent.trade_request, None);
+        assert_eq!(intent.trade_offer, None);
+    }
+
     #[test]
     fn a_stopped_wagon_fits_the_part_when_a_store_sells_it() {
         use crate::otdeluxe_store::OtDeluxeStoreItem;
@@ -7303,6 +7434,12 @@ struct OtDeluxeCrossingLosses {
 pub struct IntentState {
     pub pending: DayIntent,
     pub rest_days_remaining: u8,
+    /// The item to ask for on a trade day. With none, the trade is a random swap.
+    #[serde(default)]
+    pub trade_request: Option<crate::trade::TradeGoodKind>,
+    /// A trader's offer for that item, waiting for the party's yes or no until the next day.
+    #[serde(default)]
+    pub trade_offer: Option<crate::trade::TradeOffer>,
 }
 
 impl Default for IntentState {
@@ -7310,6 +7447,8 @@ impl Default for IntentState {
         Self {
             pending: DayIntent::Continue,
             rest_days_remaining: 0,
+            trade_request: None,
+            trade_offer: None,
         }
     }
 }
@@ -8281,6 +8420,8 @@ impl GameState {
         }
         self.day_state.lifecycle.day_initialized = true;
         self.day_state.lifecycle.did_end_of_day = false;
+        // Yesterday's trader has moved on.
+        self.intent.trade_offer = None;
         if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
             self.day_state.lifecycle.suppress_stop_ratio = true;
             self.region = Self::region_by_miles(self.miles_traveled_actual);
@@ -12166,18 +12307,23 @@ impl GameState {
     /// Whether the wagon is stopped on the Deluxe rules for want of a spare part.
     #[must_use]
     pub fn otdeluxe_wagon_needs_part(&self) -> bool {
+        self.otdeluxe_part_to_trade_for().is_some()
+    }
+
+    /// The spare part a wagon stopped on the Deluxe rules has to get hold of.
+    #[must_use]
+    pub fn otdeluxe_part_to_trade_for(&self) -> Option<crate::trade::TradeGoodKind> {
+        use crate::trade::TradeGoodKind;
         if self.mechanical_policy != MechanicalPolicyId::OtDeluxe90s {
-            return false;
+            return None;
         }
-        let Some(breakdown) = &self.breakdown else {
-            return false;
-        };
         let inventory = &self.ot_deluxe.inventory;
-        0 == match otdeluxe_spare_for_breakdown(breakdown.part) {
-            OtDeluxeSparePart::Wheel => inventory.spares_wheels,
-            OtDeluxeSparePart::Axle => inventory.spares_axles,
-            OtDeluxeSparePart::Tongue => inventory.spares_tongues,
-        }
+        let (held, part) = match otdeluxe_spare_for_breakdown(self.breakdown.as_ref()?.part) {
+            OtDeluxeSparePart::Wheel => (inventory.spares_wheels, TradeGoodKind::Wheel),
+            OtDeluxeSparePart::Axle => (inventory.spares_axles, TradeGoodKind::Axle),
+            OtDeluxeSparePart::Tongue => (inventory.spares_tongues, TradeGoodKind::Tongue),
+        };
+        (held == 0).then_some(part)
     }
 
     /// Spend hours on something that happened after today's miles were worked out:
