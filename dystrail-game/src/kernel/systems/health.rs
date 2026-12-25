@@ -21,6 +21,7 @@ pub struct OtDeluxeHealthDeltaContext<'a> {
     pub rain_accum: f32,
 }
 
+/// Today's factors: what the day adds to the party's poor health, before natural recovery.
 #[must_use]
 pub fn otdeluxe_health_delta(
     context: OtDeluxeHealthDeltaContext<'_>,
@@ -35,14 +36,14 @@ pub fn otdeluxe_health_delta(
     let weather_penalty = otdeluxe_weather_health_penalty(context.weather, &policy.health);
     let clothing_penalty = otdeluxe_clothing_health_penalty(
         context.season,
+        context.weather,
         context.inventory,
         context.alive,
         &policy.health,
     );
     let affliction_penalty = otdeluxe_affliction_health_penalty(context.party, &policy.health);
     let drought_penalty = otdeluxe_drought_health_penalty(context.rain_accum, &policy.health);
-    policy.health.recovery_baseline
-        + pace_penalty
+    pace_penalty
         + rations_penalty
         + weather_penalty
         + clothing_penalty
@@ -58,11 +59,14 @@ pub fn otdeluxe_weather_health_penalty(weather: Weather, policy: &OtDeluxeHealth
 #[must_use]
 pub fn otdeluxe_clothing_health_penalty(
     season: Season,
+    weather: Weather,
     inventory: &OtDeluxeInventory,
     alive: u16,
     policy: &OtDeluxeHealthPolicy,
 ) -> i32 {
-    if season != Season::Winter {
+    // The manual says "clothing (during winter)". A cold snap counts too: that is our reading,
+    // since a run that leaves in March would otherwise never need its clothes.
+    if season != Season::Winter && weather != Weather::ColdSnap {
         return 0;
     }
     if policy.clothing_penalty_winter == 0 || policy.clothing_sets_per_person == 0 {

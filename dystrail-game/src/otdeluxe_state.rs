@@ -240,7 +240,7 @@ impl OtDeluxePartyState {
         let count = self
             .members
             .iter()
-            .filter(|member| member.is_sick())
+            .filter(|member| member.alive && member.is_sick())
             .count();
         u16::try_from(count).unwrap_or(u16::MAX)
     }
@@ -250,7 +250,7 @@ impl OtDeluxePartyState {
         let count = self
             .members
             .iter()
-            .filter(|member| member.is_injured())
+            .filter(|member| member.alive && member.is_injured())
             .count();
         u16::try_from(count).unwrap_or(u16::MAX)
     }

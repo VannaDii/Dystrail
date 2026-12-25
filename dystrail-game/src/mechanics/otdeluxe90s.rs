@@ -161,7 +161,10 @@ pub struct OtDeluxeAfflictionPolicy {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OtDeluxeHealthPolicy {
-    pub recovery_baseline: i32,
+    /// Share of the party's poor health that heals each day, in percent. The 1985 manual,
+    /// Appendix B: the value "is decremented by 10%, representing the natural recovery
+    /// process", and today's factors are then added.
+    pub recovery_percent: u8,
     pub death_threshold: u16,
     pub label_ranges: OtDeluxeHealthLabelRanges,
     pub death_imminent_grace_days: u8,
@@ -965,7 +968,7 @@ impl Default for OtDeluxeScorePolicy {
 impl Default for OtDeluxeHealthPolicy {
     fn default() -> Self {
         Self {
-            recovery_baseline: -10,
+            recovery_percent: 10,
             death_threshold: 140,
             label_ranges: OtDeluxeHealthLabelRanges {
                 good_max: 34,
@@ -975,11 +978,20 @@ impl Default for OtDeluxeHealthPolicy {
             },
             death_imminent_grace_days: 3,
             death_imminent_resets_on_recovery_below_threshold: true,
-            weather_penalty: HashMap::new(),
+            // The manual names these daily factors and gives no figures for them. These are
+            // our numbers, on the scale of the pace and rations penalties (5 and 10).
+            weather_penalty: HashMap::from([
+                (Weather::HeatWave, 5),
+                (Weather::ColdSnap, 5),
+                (Weather::Storm, 3),
+                (Weather::Smoke, 3),
+            ]),
             clothing_sets_per_person: 2,
-            clothing_penalty_winter: 0,
-            affliction_illness_penalty: 0,
-            affliction_injury_penalty: 0,
+            clothing_penalty_winter: 10,
+            affliction_illness_penalty: 2,
+            affliction_injury_penalty: 2,
+            // Drought stays off as a daily factor: it reaches health through the bad water
+            // and no water events.
             drought_threshold: 0.0,
             drought_penalty: 0,
         }
@@ -1201,17 +1213,21 @@ mod tests {
         assert_eq!(policy.affliction.weight_injury, 1);
         assert_eq!(policy.affliction.illness_duration_days, 10);
         assert_eq!(policy.affliction.injury_duration_days, 30);
-        assert_eq!(policy.health.recovery_baseline, -10);
+        assert_eq!(policy.health.recovery_percent, 10);
         assert_eq!(policy.health.death_threshold, 140);
         assert_eq!(policy.health.label_ranges.good_max, 34);
         assert_eq!(policy.health.label_ranges.fair_max, 69);
         assert_eq!(policy.health.label_ranges.poor_max, 104);
         assert_eq!(policy.health.label_ranges.very_poor_max, 139);
-        assert!(policy.health.weather_penalty.is_empty());
+        assert_eq!(policy.health.weather_penalty.len(), 4);
+        assert_eq!(policy.health.weather_penalty[&Weather::HeatWave], 5);
+        assert_eq!(policy.health.weather_penalty[&Weather::ColdSnap], 5);
+        assert_eq!(policy.health.weather_penalty[&Weather::Storm], 3);
+        assert_eq!(policy.health.weather_penalty[&Weather::Smoke], 3);
         assert_eq!(policy.health.clothing_sets_per_person, 2);
-        assert_eq!(policy.health.clothing_penalty_winter, 0);
-        assert_eq!(policy.health.affliction_illness_penalty, 0);
-        assert_eq!(policy.health.affliction_injury_penalty, 0);
+        assert_eq!(policy.health.clothing_penalty_winter, 10);
+        assert_eq!(policy.health.affliction_illness_penalty, 2);
+        assert_eq!(policy.health.affliction_injury_penalty, 2);
         assert_f32_eq(policy.health.drought_threshold, 0.0);
         assert_eq!(policy.health.drought_penalty, 0);
         assert_eq!(policy.actions.rest_days_min, 1);

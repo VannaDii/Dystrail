@@ -84,10 +84,19 @@ fn cli_plays_deluxe_rules_to_the_end_of_the_trail() {
         .filter(|row| row.get(scenario) == Some(&"Classic - Conservative"))
         .collect();
     assert_eq!(conservative.len(), 3);
+    let cause = column("ending_cause");
+    let mut arrived = 0;
     for row in conservative {
         let miles: f32 = row[miles].parse().expect("miles");
         let days: u32 = row[days].parse().expect("days");
-        assert!((miles - 2083.0).abs() < 1.0, "miles {miles}");
-        assert!((90..=240).contains(&days), "days {days}");
+        // A party either reaches the end of the trail or is lost on the way.
+        if row[cause] == "boss.victory" {
+            assert!((90..=240).contains(&days), "days {days}");
+            assert!((miles - 2083.0).abs() < 1.0, "miles {miles}");
+            arrived += 1;
+        } else {
+            assert!(days > 0 && miles < 2083.0, "days {days}, miles {miles}");
+        }
     }
+    assert!(arrived >= 2, "only {arrived} of 3 parties arrived");
 }
