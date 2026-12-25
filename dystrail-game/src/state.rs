@@ -114,10 +114,12 @@ use crate::kernel::systems::supplies::{
 };
 use crate::kernel::systems::travel::otdeluxe_snow_speed_mult;
 #[cfg(test)]
-use crate::kernel::systems::vehicle::{OtDeluxeSparePart, otdeluxe_spare_for_breakdown};
 use crate::kernel::systems::vehicle::{
-    consume_otdeluxe_spare_for_breakdown, otdeluxe_mobility_failure_mult,
-    sanitize_breakdown_max_chance, select_breakdown_part_with_trace,
+    OtDeluxeSparePart, otdeluxe_mobility_failure_mult, otdeluxe_spare_for_breakdown,
+};
+use crate::kernel::systems::vehicle::{
+    consume_otdeluxe_spare_for_breakdown, sanitize_breakdown_max_chance,
+    select_breakdown_part_with_trace,
 };
 use crate::mechanics::otdeluxe90s::{
     OtDeluxe90sPolicy, OtDeluxeHealthPolicy, OtDeluxeNavigationPolicy, OtDeluxeOccupation,
@@ -11282,29 +11284,21 @@ impl GameState {
         if self.breakdown.is_some() {
             return false;
         }
+        // The Deluxe rules have their own wagon part breaks among the random events.
+        // The old game's van breakdown roll is not part of them.
+        if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+            return false;
+        }
 
         if self.vehicle.breakdown_suppressed() {
             return false;
         }
 
         let wear_level = self.vehicle.wear.max(0.0);
-        let (base, beta, pace_factor, max_chance) =
-            if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
-                let policy = default_otdeluxe_policy();
-                (
-                    policy.breakdown.base,
-                    policy.breakdown.beta,
-                    policy.breakdown.pace_multiplier(self.ot_deluxe.pace),
-                    policy.breakdown.max_chance,
-                )
-            } else {
-                (
-                    self.journey_breakdown.base,
-                    self.journey_breakdown.beta,
-                    self.journey_pace_factor(),
-                    0.35,
-                )
-            };
+        let base = self.journey_breakdown.base;
+        let beta = self.journey_breakdown.beta;
+        let pace_factor = self.journey_pace_factor();
+        let max_chance = 0.35;
         let mut breakdown_chance =
             base * beta.mul_add(wear_level, 1.0) * pace_factor * self.journey_weather_factor();
         breakdown_chance = (breakdown_chance + self.exec_effects.breakdown_bonus)
@@ -11313,18 +11307,11 @@ impl GameState {
         if self.endgame.active && (0.0..1.0).contains(&self.endgame.breakdown_scale) {
             breakdown_chance *= self.endgame.breakdown_scale;
         }
-        if self.mechanical_policy == MechanicalPolicyId::DystrailLegacy {
-            if matches!(self.policy, Some(PolicyKind::Aggressive)) {
-                breakdown_chance = breakdown_chance.max(0.01);
-            }
-            if self.mode.is_deep() && matches!(self.policy, Some(PolicyKind::Aggressive)) {
+        if matches!(self.policy, Some(PolicyKind::Aggressive)) {
+            breakdown_chance = breakdown_chance.max(0.01);
+            if self.mode.is_deep() {
                 breakdown_chance *= 0.7;
             }
-        }
-        if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
-            let policy = default_otdeluxe_policy();
-            breakdown_chance *=
-                otdeluxe_mobility_failure_mult(self.ot_deluxe.mods.occupation, policy);
         }
         let max_chance = sanitize_breakdown_max_chance(max_chance);
         breakdown_chance = breakdown_chance

@@ -653,6 +653,40 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_deluxe_run_keeps_its_randomness_and_has_no_van_breakdowns() {
+        for seed in 1..=5_u64 {
+            let state = play_deluxe_run(GameplayStrategy::Balanced, seed);
+            let streams = state
+                .rng_bundle
+                .as_ref()
+                .unwrap_or_else(|| panic!("seed {seed}: the random streams are gone"));
+            let random_events = state
+                .logs
+                .iter()
+                .filter(|log| log.starts_with("log.otdeluxe.random_event."))
+                .count();
+            assert!(
+                random_events >= 8,
+                "seed {seed}: only {random_events} random events in {} days",
+                state.ot_deluxe.day
+            );
+            assert_eq!(
+                streams.breakdown().draws(),
+                0,
+                "seed {seed}: the old van breakdown roll ran on the Deluxe rules"
+            );
+            assert!(state.breakdown.is_none(), "seed {seed}");
+            assert!(
+                !state
+                    .day_records
+                    .iter()
+                    .any(|day| day.tags.iter().any(|tag| tag.0 == "repair")),
+                "seed {seed}: a day was lost to a van repair"
+            );
+        }
+    }
+
+    #[test]
     fn deluxe_runs_end_only_by_arriving_or_losing_the_whole_party() {
         let strategies = [
             GameplayStrategy::Balanced,
