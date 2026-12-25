@@ -100,6 +100,8 @@ const fn is_severe_weather(weather: Weather) -> bool {
     matches!(weather, Weather::Storm | Weather::Smoke)
 }
 
+/// Oregon Trail Deluxe bars hunting where there are "too many people around" but does not
+/// say where. Treating the whole last region as crowded is our choice, to be balanced later.
 const fn is_crowded_location(region: Region) -> bool {
     matches!(region, Region::Beltway)
 }

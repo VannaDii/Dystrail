@@ -1168,6 +1168,36 @@ mod tests {
     }
 
     #[test]
+    fn a_deluxe_party_moves_through_the_regions_as_it_covers_the_trail() {
+        let end_cfg = endgame_cfg();
+        let region_after_a_day_at = |miles: f32, stops_behind: u8, rivers_behind: u32| {
+            let mut state = GameState::default();
+            state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+            state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+            state.clear_otdeluxe_store_pending();
+            state.ot_deluxe.oxen.healthy = 6;
+            state.ot_deluxe.inventory.food_lbs = 1_000;
+            state.miles_traveled_actual = miles;
+            state.ot_deluxe.miles_traveled = miles;
+            state.ot_deluxe.route.current_node_index = stops_behind;
+            state.ot_deluxe.store.last_node = Some(stops_behind);
+            state.crossings_completed = rivers_behind;
+            assert_eq!(
+                state.region,
+                Region::Heartland,
+                "a new game starts in the first region"
+            );
+            let outcome = tick_day(&mut state, &end_cfg);
+            assert!(!outcome.ended);
+            state.region
+        };
+
+        assert_eq!(region_after_a_day_at(310.0, 3, 2), Region::Heartland);
+        assert_eq!(region_after_a_day_at(850.0, 6, 2), Region::RustBelt);
+        assert_eq!(region_after_a_day_at(1_560.0, 12, 4), Region::Beltway);
+    }
+
+    #[test]
     fn breakdown_consumes_spare_and_clears_block() {
         let mut state = GameState {
             inventory: Inventory {
@@ -7933,6 +7963,7 @@ impl GameState {
         self.day_state.lifecycle.did_end_of_day = false;
         if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
             self.day_state.lifecycle.suppress_stop_ratio = true;
+            self.region = Self::region_by_miles(self.miles_traveled_actual);
         }
         self.day_state.travel.traveled_today = false;
         self.day_state.travel.partial_traveled_today = false;
