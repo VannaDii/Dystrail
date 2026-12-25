@@ -3704,6 +3704,44 @@ mod tests {
     }
 
     #[test]
+    fn a_party_whose_last_traveller_is_lost_to_an_event_cannot_go_on_to_arrive() {
+        let end_cfg = endgame_cfg();
+        let mut state = deluxe_party_on_the_open_trail(9);
+        // One traveller left, a day's travel from the end of the trail.
+        for member in state.ot_deluxe.party.members.iter_mut().skip(1) {
+            member.alive = false;
+        }
+        let last_miles = state.trail_distance - 5.0;
+        state.miles_traveled_actual = last_miles;
+        state.ot_deluxe.miles_traveled = last_miles;
+        let selection = OtDeluxeRandomEventSelection {
+            event_id: String::from("party_incident"),
+            variant_id: Some(String::from("lost_member")),
+            chance_roll: 0.0,
+            chance_threshold: 1.0,
+        };
+        let mut rng = SmallRng::seed_from_u64(41);
+        state
+            .apply_otdeluxe_random_event_selection(&selection, &mut rng)
+            .expect("the last traveller is lost");
+        assert_eq!(state.ot_deluxe.party.alive_count(), 0);
+        assert!(
+            matches!(state.ending, Some(Ending::Collapse { .. })),
+            "{:?}",
+            state.ending
+        );
+
+        for _ in 0..3 {
+            tick_day(&mut state, &end_cfg);
+        }
+        assert!(
+            matches!(state.ending, Some(Ending::Collapse { .. })),
+            "an empty wagon does not win: {:?}",
+            state.ending
+        );
+    }
+
+    #[test]
     fn a_stopped_wagon_fits_the_part_when_a_store_sells_it() {
         use crate::otdeluxe_store::OtDeluxeStoreItem;
         let end_cfg = endgame_cfg();
@@ -11518,6 +11556,12 @@ impl GameState {
             }
             _ => return None,
         };
+        // An event that takes the last traveller ends the run, whatever the wagon does next.
+        if self.ot_deluxe.party.alive_count() == 0 {
+            self.set_ending(Ending::Collapse {
+                cause: CollapseCause::Disease,
+            });
+        }
 
         Some((log_key, severity, payload))
     }
