@@ -114,10 +114,12 @@ use crate::kernel::systems::supplies::{
 };
 use crate::kernel::systems::travel::otdeluxe_snow_speed_mult;
 #[cfg(test)]
-use crate::kernel::systems::vehicle::{OtDeluxeSparePart, otdeluxe_spare_for_breakdown};
 use crate::kernel::systems::vehicle::{
-    consume_otdeluxe_spare_for_breakdown, otdeluxe_mobility_failure_mult,
-    sanitize_breakdown_max_chance, select_breakdown_part_with_trace,
+    OtDeluxeSparePart, otdeluxe_mobility_failure_mult, otdeluxe_spare_for_breakdown,
+};
+use crate::kernel::systems::vehicle::{
+    consume_otdeluxe_spare_for_breakdown, sanitize_breakdown_max_chance,
+    select_breakdown_part_with_trace,
 };
 use crate::mechanics::otdeluxe90s::{
     OtDeluxe90sPolicy, OtDeluxeHealthPolicy, OtDeluxeNavigationPolicy, OtDeluxeOccupation,
@@ -1104,6 +1106,64 @@ mod tests {
         assert!(
             (miles - 20.0).abs() < 0.01,
             "a full steady day is 20 miles, got {miles}"
+        );
+    }
+
+    #[test]
+    fn a_deluxe_day_without_a_random_event_keeps_the_random_streams() {
+        let end_cfg = endgame_cfg();
+        let random_events = |state: &GameState| {
+            state
+                .logs
+                .iter()
+                .filter(|log| log.starts_with("log.otdeluxe.random_event."))
+                .count()
+        };
+        let mut quiet_days = 0;
+        let mut events_after_a_quiet_day = 0;
+
+        for seed in 1..=5 {
+            let mut state = GameState::default();
+            state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(seed)));
+            state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+            state.clear_otdeluxe_store_pending();
+            state.ot_deluxe.oxen.healthy = 6;
+            state.ot_deluxe.inventory.food_lbs = 2_000;
+            state.ot_deluxe.inventory.clothes_sets = 10;
+            state.ot_deluxe.inventory.spares_wheels = 9;
+            state.ot_deluxe.inventory.spares_axles = 9;
+            state.ot_deluxe.inventory.spares_tongues = 9;
+            // Mile 310 is just past the third stop, with 244 open miles before the next one.
+            state.miles_traveled_actual = 310.0;
+            state.ot_deluxe.miles_traveled = 310.0;
+            state.ot_deluxe.route.current_node_index = 3;
+            state.ot_deluxe.store.last_node = Some(3);
+            state.crossings_completed = 2;
+
+            let mut had_a_quiet_day = false;
+            for _ in 0..10 {
+                let before = random_events(&state);
+                tick_day(&mut state, &end_cfg);
+                let happened = random_events(&state) - before;
+                if had_a_quiet_day {
+                    events_after_a_quiet_day += happened;
+                }
+                if happened == 0 {
+                    had_a_quiet_day = true;
+                    quiet_days += 1;
+                }
+                assert!(
+                    state.rng_bundle.is_some(),
+                    "seed {seed}: the random streams are still attached after day {}",
+                    state.day
+                );
+            }
+        }
+
+        assert!(quiet_days > 0, "some days pass with no random event");
+        assert!(
+            events_after_a_quiet_day > 0,
+            "random events keep happening after a quiet day"
         );
     }
 
@@ -10470,14 +10530,17 @@ impl GameState {
         let bundle = self.rng_bundle.take()?;
         let result = {
             let mut rng = bundle.events();
-            let pick = otdeluxe_random_events::pick_random_event_with_trace(
+            // No `?` in this block: an early return here would drop the random streams
+            // before they are handed back to the state below.
+            otdeluxe_random_events::pick_random_event_with_trace(
                 otdeluxe_random_events::catalog(),
                 &ctx,
                 &mut *rng,
-            )?;
-            let (log_key, severity, payload) =
-                self.apply_otdeluxe_random_event_selection(&pick.selection, &mut *rng)?;
-            Some((pick, log_key, severity, payload))
+            )
+            .and_then(|pick| {
+                self.apply_otdeluxe_random_event_selection(&pick.selection, &mut *rng)
+                    .map(|(log_key, severity, payload)| (pick, log_key, severity, payload))
+            })
         };
         self.rng_bundle = Some(bundle);
         let (pick, log_key, severity, payload) = result?;
@@ -11221,29 +11284,21 @@ impl GameState {
         if self.breakdown.is_some() {
             return false;
         }
+        // The Deluxe rules have their own wagon part breaks among the random events.
+        // The old game's van breakdown roll is not part of them.
+        if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+            return false;
+        }
 
         if self.vehicle.breakdown_suppressed() {
             return false;
         }
 
         let wear_level = self.vehicle.wear.max(0.0);
-        let (base, beta, pace_factor, max_chance) =
-            if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
-                let policy = default_otdeluxe_policy();
-                (
-                    policy.breakdown.base,
-                    policy.breakdown.beta,
-                    policy.breakdown.pace_multiplier(self.ot_deluxe.pace),
-                    policy.breakdown.max_chance,
-                )
-            } else {
-                (
-                    self.journey_breakdown.base,
-                    self.journey_breakdown.beta,
-                    self.journey_pace_factor(),
-                    0.35,
-                )
-            };
+        let base = self.journey_breakdown.base;
+        let beta = self.journey_breakdown.beta;
+        let pace_factor = self.journey_pace_factor();
+        let max_chance = 0.35;
         let mut breakdown_chance =
             base * beta.mul_add(wear_level, 1.0) * pace_factor * self.journey_weather_factor();
         breakdown_chance = (breakdown_chance + self.exec_effects.breakdown_bonus)
@@ -11252,18 +11307,11 @@ impl GameState {
         if self.endgame.active && (0.0..1.0).contains(&self.endgame.breakdown_scale) {
             breakdown_chance *= self.endgame.breakdown_scale;
         }
-        if self.mechanical_policy == MechanicalPolicyId::DystrailLegacy {
-            if matches!(self.policy, Some(PolicyKind::Aggressive)) {
-                breakdown_chance = breakdown_chance.max(0.01);
-            }
-            if self.mode.is_deep() && matches!(self.policy, Some(PolicyKind::Aggressive)) {
+        if matches!(self.policy, Some(PolicyKind::Aggressive)) {
+            breakdown_chance = breakdown_chance.max(0.01);
+            if self.mode.is_deep() {
                 breakdown_chance *= 0.7;
             }
-        }
-        if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
-            let policy = default_otdeluxe_policy();
-            breakdown_chance *=
-                otdeluxe_mobility_failure_mult(self.ot_deluxe.mods.occupation, policy);
         }
         let max_chance = sanitize_breakdown_max_chance(max_chance);
         breakdown_chance = breakdown_chance
