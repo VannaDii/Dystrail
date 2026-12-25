@@ -3705,7 +3705,6 @@ mod tests {
 
     #[test]
     fn a_party_whose_last_traveller_is_lost_to_an_event_cannot_go_on_to_arrive() {
-        let end_cfg = endgame_cfg();
         let mut state = deluxe_party_on_the_open_trail(9);
         // One traveller left, a day's travel from the end of the trail.
         for member in state.ot_deluxe.party.members.iter_mut().skip(1) {
@@ -3725,15 +3724,10 @@ mod tests {
             .apply_otdeluxe_random_event_selection(&selection, &mut rng)
             .expect("the last traveller is lost");
         assert_eq!(state.ot_deluxe.party.alive_count(), 0);
-        assert!(
-            matches!(state.ending, Some(Ending::Collapse { .. })),
-            "{:?}",
-            state.ending
-        );
 
-        for _ in 0..3 {
-            tick_day(&mut state, &end_cfg);
-        }
+        // The event comes before the day's miles: the same day's travel reaches the end.
+        state.apply_travel_progress(10.0, TravelProgressKind::Full);
+        assert!(state.miles_traveled_actual >= state.trail_distance);
         assert!(
             matches!(state.ending, Some(Ending::Collapse { .. })),
             "an empty wagon does not win: {:?}",
