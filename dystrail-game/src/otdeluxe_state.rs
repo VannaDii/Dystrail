@@ -457,6 +457,12 @@ pub struct OtDeluxeTravelState {
     /// Hours of today already spent on something other than travel.
     #[serde(default)]
     pub hours_spent_today: u8,
+    /// Scene points along the trail already passed, whether or not a scene was shown.
+    #[serde(default)]
+    pub scene_points_passed: u16,
+    /// Scenes already shown in this run. A run never shows one twice.
+    #[serde(default)]
+    pub scenes_seen: Vec<String>,
 }
 
 impl Default for OtDeluxeTravelState {
@@ -468,6 +474,8 @@ impl Default for OtDeluxeTravelState {
             ferry_wait_days_remaining: 0,
             disease_speed_mult: default_disease_speed_mult(),
             hours_spent_today: 0,
+            scene_points_passed: 0,
+            scenes_seen: Vec::new(),
         }
     }
 }

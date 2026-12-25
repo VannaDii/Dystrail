@@ -238,6 +238,26 @@ fn is_forage(encounter: &Encounter) -> bool {
         || name_lower.contains("gather")
 }
 
+/// Pick a scene for the Deluxe rules: any scene that fits the mode and region and has not
+/// been shown in this run, drawn once by weight. Returns `None` when none is left.
+pub(crate) fn pick_unseen_scene<R: Rng>(
+    request: &EncounterRequest<'_>,
+    seen: &[String],
+    rng: &mut R,
+) -> Option<Encounter> {
+    let candidates: Vec<&Encounter> = filter_candidates(request)
+        .into_iter()
+        .filter(|encounter| !seen.contains(&encounter.id))
+        .collect();
+    let weights: Vec<(usize, u32)> = candidates
+        .iter()
+        .enumerate()
+        .map(|(idx, encounter)| (idx, encounter.weight.max(1)))
+        .collect();
+    let (chosen, _) = choose_weighted(&weights, rng)?;
+    candidates.get(chosen).map(|encounter| (*encounter).clone())
+}
+
 fn filter_candidates<'a>(request: &EncounterRequest<'a>) -> Vec<&'a Encounter> {
     let region_str = match request.region {
         Region::Heartland => "heartland",

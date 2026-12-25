@@ -47,8 +47,8 @@ use crate::constants::{
     LOG_VEHICLE_EMERGENCY_LIMP, LOG_VEHICLE_FAILURE, LOG_VEHICLE_FIELD_REPAIR_GUARD,
     LOG_VEHICLE_REPAIR_EMERGENCY, LOG_VEHICLE_REPAIR_SPARE, MAX_ENCOUNTERS_PER_DAY,
     PROBABILITY_FLOOR, PROBABILITY_MAX, REST_TRAVEL_CREDIT_MILES, ROTATION_FORCE_INTERVAL,
-    SANITY_POINT_REWARD, SCENE_CHOICE_HOURS, STARVATION_BASE_HP_LOSS, STARVATION_GRACE_DAYS,
-    STARVATION_MAX_STACK, STARVATION_PANTS_GAIN, STARVATION_SANITY_LOSS,
+    SANITY_POINT_REWARD, SCENE_CHOICE_HOURS, SCENE_SPACING_MILES, STARVATION_BASE_HP_LOSS,
+    STARVATION_GRACE_DAYS, STARVATION_MAX_STACK, STARVATION_PANTS_GAIN, STARVATION_SANITY_LOSS,
     TRAVEL_CLASSIC_BASE_DISTANCE, TRAVEL_CLASSIC_PENALTY_FLOOR, TRAVEL_CONFIG_MIN_MULTIPLIER,
     TRAVEL_HISTORY_WINDOW, TRAVEL_PARTIAL_CLAMP_HIGH, TRAVEL_PARTIAL_CLAMP_LOW,
     TRAVEL_PARTIAL_MIN_DISTANCE, TRAVEL_PARTIAL_RATIO, TRAVEL_PARTIAL_RECOVERY_RATIO,
@@ -69,7 +69,7 @@ use crate::crossings::{self, CrossingChoice, CrossingConfig, CrossingContext, Cr
 use crate::data::{Encounter, EncounterData};
 use crate::day_accounting::{self, DayLedgerMetrics};
 use crate::disease::{DiseaseCatalog, DiseaseDef, DiseaseKind};
-use crate::encounters::{EncounterRequest, pick_encounter};
+use crate::encounters::{EncounterRequest, pick_encounter, pick_unseen_scene};
 use crate::endgame::{self, EndgameState};
 use crate::exec_orders::{ExecOrder, ExecOrderEffects};
 use crate::journey::{
@@ -977,7 +977,150 @@ mod tests {
         state.ot_deluxe.inventory.food_lbs = 1_000;
         state.ot_deluxe.inventory.clothes_sets = 10;
         state.ot_deluxe.pace = pace;
+        // Mile 310 is just past the third stop, with 244 open miles before the next one.
+        // The scene points at miles 120 and 240 are behind the party; 360 and 480 are ahead.
+        state.miles_traveled_actual = 310.0;
+        state.ot_deluxe.miles_traveled = 310.0;
+        state.ot_deluxe.route.current_node_index = 3;
+        state.ot_deluxe.store.last_node = Some(3);
+        state.crossings_completed = 2;
+        // Spare parts for any breakdown on the way, so the party is never stranded.
+        state.ot_deluxe.inventory.spares_wheels = 9;
+        state.ot_deluxe.inventory.spares_axles = 9;
+        state.ot_deluxe.inventory.spares_tongues = 9;
+        state.ot_deluxe.travel.scene_points_passed = 2;
         state
+    }
+
+    /// As if the party had just passed a scene point, so a scene is due today.
+    fn with_a_scene_due(mut state: GameState) -> GameState {
+        state.ot_deluxe.travel.scene_points_passed -= 1;
+        state
+    }
+
+    /// Travel until the party is close to the next stop, answering every scene.
+    /// Returns each scene's id with the mile it appeared at.
+    fn scenes_met_before_the_next_stop(state: &mut GameState) -> Vec<(String, f32)> {
+        let end_cfg = endgame_cfg();
+        let mut met = Vec::new();
+        let last_day = state.day + 60;
+        while state.ot_deluxe.miles_traveled < 530.0 {
+            assert!(
+                state.day < last_day,
+                "the party stopped moving at mile {}",
+                state.ot_deluxe.miles_traveled
+            );
+            let before = state.ot_deluxe.miles_traveled;
+            let outcome = tick_day(state, &end_cfg);
+            if outcome.log_key == "log.encounter" {
+                let id = state.current_encounter.as_ref().expect("scene").id.clone();
+                assert!(
+                    (state.ot_deluxe.miles_traveled - before).abs() < 0.01,
+                    "no miles are covered while a scene waits for an answer"
+                );
+                met.push((id, before));
+                state.apply_choice(0);
+            }
+        }
+        met
+    }
+
+    #[test]
+    fn a_scene_appears_at_each_scene_point_and_never_twice_in_a_run() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        state.data = Some(EncounterData::from_encounters(vec![
+            scene("town_hall"),
+            scene("checkpoint"),
+            scene("diner"),
+        ]));
+
+        let met = scenes_met_before_the_next_stop(&mut state);
+
+        assert_eq!(
+            met.len(),
+            2,
+            "one scene for mile 360 and one for mile 480: {met:?}"
+        );
+        assert!((360.0..380.0).contains(&met[0].1), "{met:?}");
+        assert!((480.0..500.0).contains(&met[1].1), "{met:?}");
+        assert_ne!(met[0].0, met[1].0);
+        assert_eq!(
+            state.ot_deluxe.travel.scenes_seen,
+            vec![met[0].0.clone(), met[1].0.clone()]
+        );
+    }
+
+    #[test]
+    fn a_scene_point_passes_quietly_when_every_scene_has_been_shown() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+
+        let met = scenes_met_before_the_next_stop(&mut state);
+
+        assert_eq!(met.len(), 1, "the only scene is shown once: {met:?}");
+        assert!((360.0..380.0).contains(&met[0].1), "{met:?}");
+        assert_eq!(state.ot_deluxe.travel.scene_points_passed, 4);
+    }
+
+    #[test]
+    fn a_scene_from_another_region_is_not_shown() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        let mut capital = scene("capitol_steps");
+        capital.regions = vec!["Beltway".to_string()];
+        state.data = Some(EncounterData::from_encounters(vec![capital]));
+
+        let met = scenes_met_before_the_next_stop(&mut state);
+
+        assert!(met.is_empty(), "{met:?}");
+    }
+
+    #[test]
+    fn the_seed_decides_which_scenes_a_run_shows() {
+        let scenes_for = |seed: u64| {
+            let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+            state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(seed)));
+            let pool = (0..12).map(|n| scene(&format!("scene_{n}"))).collect();
+            state.data = Some(EncounterData::from_encounters(pool));
+            scenes_met_before_the_next_stop(&mut state)
+        };
+
+        let first = scenes_for(4242);
+        assert_eq!(first.len(), 2);
+        assert_eq!(
+            first,
+            scenes_for(4242),
+            "the same seed gives the same journey"
+        );
+        assert!(
+            (1..=8).any(|seed| scenes_for(seed) != first),
+            "other seeds give other scenes"
+        );
+    }
+
+    #[test]
+    fn a_loaded_save_remembers_the_scenes_already_shown() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        state.data = Some(EncounterData::from_encounters(vec![
+            scene("town_hall"),
+            scene("checkpoint"),
+        ]));
+        let end_cfg = endgame_cfg();
+        for _ in 0..10 {
+            if state.current_encounter.is_some() {
+                break;
+            }
+            tick_day(&mut state, &end_cfg);
+        }
+        let first = state.current_encounter.as_ref().expect("scene").id.clone();
+        state.apply_choice(0);
+
+        let saved = serde_json::to_string(&state).expect("save");
+        let mut loaded: GameState = serde_json::from_str(&saved).expect("load");
+        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(7)));
+        loaded.data = state.data.clone();
+
+        let met = scenes_met_before_the_next_stop(&mut loaded);
+        assert_eq!(met.len(), 1, "{met:?}");
+        assert_ne!(met[0].0, first);
     }
 
     /// Play one day in which a scene comes up and is answered, and return the miles covered.
@@ -985,14 +1128,10 @@ mod tests {
         let end_cfg = endgame_cfg();
         let before = state.ot_deluxe.miles_traveled;
         let day = state.day;
-        let outcome = tick_day_with_hook(state, &end_cfg, |state| {
-            state.exec_effects.encounter_delta = 1.0;
-        });
+        let outcome = tick_day(state, &end_cfg);
         assert_eq!(outcome.log_key, "log.encounter");
         state.apply_choice(0);
-        let outcome = tick_day_with_hook(state, &end_cfg, |state| {
-            state.exec_effects.encounter_delta = -1.0;
-        });
+        let outcome = tick_day(state, &end_cfg);
         assert_eq!(outcome.log_key, LOG_TRAVELED);
         assert_eq!(state.day, day + 1, "the scene and the travel share one day");
         state.ot_deluxe.miles_traveled - before
@@ -1001,16 +1140,14 @@ mod tests {
     fn miles_on_a_quiet_day(state: &mut GameState) -> f32 {
         let end_cfg = endgame_cfg();
         let before = state.ot_deluxe.miles_traveled;
-        let outcome = tick_day_with_hook(state, &end_cfg, |state| {
-            state.exec_effects.encounter_delta = -1.0;
-        });
+        let outcome = tick_day(state, &end_cfg);
         assert_eq!(outcome.log_key, LOG_TRAVELED);
         state.ot_deluxe.miles_traveled - before
     }
 
     #[test]
     fn answering_a_scene_takes_an_hour_from_that_days_travel_and_no_more() {
-        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        let mut state = with_a_scene_due(deluxe_party_on_the_plains(OtDeluxePace::Steady));
 
         let with_scene = miles_on_a_day_with_a_scene(&mut state);
         assert!(
@@ -1027,35 +1164,8 @@ mod tests {
     }
 
     #[test]
-    fn two_scenes_in_a_day_take_two_hours_and_the_party_covers_no_more_than_the_rest() {
-        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
-        let end_cfg = endgame_cfg();
-        for _ in 0..2 {
-            let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
-                state.exec_effects.encounter_delta = 1.0;
-            });
-            assert_eq!(outcome.log_key, "log.encounter");
-            assert!(
-                state.ot_deluxe.miles_traveled.abs() < 0.01,
-                "no miles are covered while a scene waits for an answer"
-            );
-            state.apply_choice(0);
-        }
-        let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
-            state.exec_effects.encounter_delta = -1.0;
-        });
-        assert_eq!(outcome.log_key, LOG_TRAVELED);
-        assert_eq!(state.day, 2);
-        let miles = state.ot_deluxe.miles_traveled;
-        assert!(
-            (miles - 15.0).abs() < 0.01,
-            "six of eight hours is 15 miles, got {miles}"
-        );
-    }
-
-    #[test]
     fn a_longer_travel_day_loses_a_smaller_share_to_a_scene() {
-        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Grueling);
+        let mut state = with_a_scene_due(deluxe_party_on_the_plains(OtDeluxePace::Grueling));
         let with_scene = miles_on_a_day_with_a_scene(&mut state);
         assert!(
             (with_scene - 37.5).abs() < 0.01,
@@ -1065,11 +1175,9 @@ mod tests {
 
     #[test]
     fn a_save_made_after_answering_a_scene_keeps_the_hour_spent() {
-        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        let mut state = with_a_scene_due(deluxe_party_on_the_plains(OtDeluxePace::Steady));
         let end_cfg = endgame_cfg();
-        let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
-            state.exec_effects.encounter_delta = 1.0;
-        });
+        let outcome = tick_day(&mut state, &end_cfg);
         assert_eq!(outcome.log_key, "log.encounter");
         state.apply_choice(0);
         assert_eq!(state.ot_deluxe.travel.hours_spent_today, 1);
@@ -1081,9 +1189,7 @@ mod tests {
         assert_eq!(loaded.ot_deluxe.travel.hours_spent_today, 1);
 
         let before = loaded.ot_deluxe.miles_traveled;
-        let outcome = tick_day_with_hook(&mut loaded, &end_cfg, |state| {
-            state.exec_effects.encounter_delta = -1.0;
-        });
+        let outcome = tick_day(&mut loaded, &end_cfg);
         assert_eq!(outcome.log_key, LOG_TRAVELED);
         let miles = loaded.ot_deluxe.miles_traveled - before;
         assert!((miles - 17.5).abs() < 0.01, "got {miles}");
@@ -11122,6 +11228,10 @@ impl GameState {
         if self.encounters.occurred_today || self.encounters_today >= MAX_ENCOUNTERS_PER_DAY {
             return None;
         }
+        if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+            let scene = self.next_otdeluxe_scene(rng_bundle)?;
+            return Some(self.present_encounter(scene, breakdown_started));
+        }
 
         let trigger_encounter = self.should_trigger_encounter(rng_bundle);
         if !trigger_encounter {
@@ -11170,34 +11280,70 @@ impl GameState {
         if rotation_logged {
             self.push_log(LOG_ENCOUNTER_ROTATION);
         }
-        if let Some(enc) = encounter {
-            let is_hard_stop = enc.hard_stop;
-            let is_major_repair = enc.major_repair;
-            let is_chainable = enc.chainable;
-            if is_major_repair {
-                self.record_travel_day(TravelDayKind::NonTravel, 0.0, "repair");
-            }
-            let encounter_id = enc.id.clone();
-            self.current_encounter = Some(enc);
-            self.encounters.occurred_today = true;
-            self.record_encounter(&encounter_id);
-            self.push_event(
-                EventKind::EncounterTriggered,
-                EventSeverity::Info,
-                DayTagSet::new(),
-                None,
-                None,
-                serde_json::json!({
-                    "id": encounter_id,
-                    "hard_stop": is_hard_stop,
-                    "major_repair": is_major_repair,
-                    "chainable": is_chainable
-                }),
-            );
-            return Some((false, String::from("log.encounter"), breakdown_started));
-        }
+        encounter.map(|enc| self.present_encounter(enc, breakdown_started))
+    }
 
-        None
+    /// Put a scene in front of the player and record that it happened.
+    fn present_encounter(
+        &mut self,
+        enc: Encounter,
+        breakdown_started: bool,
+    ) -> (bool, String, bool) {
+        let is_hard_stop = enc.hard_stop;
+        let is_major_repair = enc.major_repair;
+        let is_chainable = enc.chainable;
+        if is_major_repair {
+            self.record_travel_day(TravelDayKind::NonTravel, 0.0, "repair");
+        }
+        let encounter_id = enc.id.clone();
+        self.current_encounter = Some(enc);
+        self.encounters.occurred_today = true;
+        self.record_encounter(&encounter_id);
+        self.push_event(
+            EventKind::EncounterTriggered,
+            EventSeverity::Info,
+            DayTagSet::new(),
+            None,
+            None,
+            serde_json::json!({
+                "id": encounter_id,
+                "hard_stop": is_hard_stop,
+                "major_repair": is_major_repair,
+                "chainable": is_chainable
+            }),
+        );
+        (false, String::from("log.encounter"), breakdown_started)
+    }
+
+    /// On the Deluxe rules a scene is due each time the party passes a scene point.
+    /// A point with no unused scene for the mode and region passes without one.
+    fn next_otdeluxe_scene(&mut self, rng_bundle: Option<&Rc<RngBundle>>) -> Option<Encounter> {
+        let miles = self.ot_deluxe.miles_traveled;
+        let travel = &mut self.ot_deluxe.travel;
+        if f32::from(travel.scene_points_passed.saturating_add(1)) * SCENE_SPACING_MILES > miles {
+            return None;
+        }
+        travel.scene_points_passed = travel.scene_points_passed.saturating_add(1);
+        let bundle = rng_bundle?;
+        let data = self.data.as_ref()?;
+        let request = EncounterRequest {
+            region: self.region,
+            is_deep: self.mode.is_deep(),
+            malnutrition_level: self.malnutrition_level,
+            starving: self.stats.supplies <= 0,
+            data,
+            recent: &[],
+            current_day: self.day,
+            policy: self.policy,
+            force_rotation: false,
+        };
+        let scene = pick_unseen_scene(
+            &request,
+            &self.ot_deluxe.travel.scenes_seen,
+            &mut *bundle.encounter(),
+        )?;
+        self.ot_deluxe.travel.scenes_seen.push(scene.id.clone());
+        Some(scene)
     }
 
     pub(crate) fn apply_encounter_partial_travel(&mut self) {
@@ -11783,22 +11929,6 @@ impl GameState {
     }
 
     pub const fn apply_otdeluxe_pace_and_rations(&mut self) {}
-
-    pub(crate) fn derive_otdeluxe_encounter_chance_today(&mut self) {
-        if self.mechanical_policy != MechanicalPolicyId::OtDeluxe90s {
-            return;
-        }
-        let policy = default_otdeluxe_policy();
-        let limits = PacingLimits {
-            encounter_base: policy.travel.encounter_base_chance,
-            encounter_floor: policy.travel.encounter_floor,
-            encounter_ceiling: policy.travel.encounter_ceiling,
-            ..PacingLimits::default()
-        };
-        let (weather_delta, weather_cap) = self.encounter_weather_adjustment();
-        let exec_delta = self.exec_effects.encounter_delta;
-        self.apply_encounter_chance_today(0.0, weather_delta, exec_delta, weather_cap, &limits);
-    }
 
     pub(crate) fn compute_otdeluxe_travel_distance_today(&mut self) -> f32 {
         let policy = default_otdeluxe_policy();
