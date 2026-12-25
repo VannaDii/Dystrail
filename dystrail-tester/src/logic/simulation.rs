@@ -748,7 +748,7 @@ mod tests {
                     continue;
                 }
                 assert_eq!(visited.last().map(String::as_str), Some("D.C."));
-                assert!((road_miles - road.total_miles).abs() < 0.01);
+                assert!((road_miles - f32::from(road.total_miles())).abs() < 0.01);
                 // Every place was reached in road order; a shortcut leaves out one town.
                 let skipped: Vec<&str> = road
                     .stops
@@ -757,13 +757,13 @@ mod tests {
                     .filter(|name| !visited.iter().any(|seen| seen == name))
                     .collect();
                 let variant = state.ot_deluxe.route.variant;
-                let expected: Vec<&str> = [(8_u8, 7_usize), (15, 14)]
+                let expected: Vec<&str> = [8_u8, 15]
                     .into_iter()
-                    .filter(|(node, _)| {
+                    .filter(|node| {
                         dystrail_game::otdeluxe_trail::mile_marker_for_node(&trail, variant, *node)
                             .is_none()
                     })
-                    .map(|(node, _)| road.stops[usize::from(node)].name.as_str())
+                    .map(|node| road.stops[usize::from(node)].name.as_str())
                     .collect();
                 assert_eq!(skipped, expected, "{role} seed {seed}: {visited:?}");
                 if expected.is_empty() {

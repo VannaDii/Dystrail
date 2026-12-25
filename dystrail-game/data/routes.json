@@ -1,7 +1,6 @@
 [
   {
     "id": "journalist",
-    "total_miles": 2921.0,
     "stops": [
       {
         "name": "Seattle",
@@ -102,7 +101,6 @@
   },
   {
     "id": "satirist",
-    "total_miles": 3053.0,
     "stops": [
       {
         "name": "Portland",
@@ -203,7 +201,6 @@
   },
   {
     "id": "whistleblower",
-    "total_miles": 3019.6,
     "stops": [
       {
         "name": "San Francisco",
@@ -304,7 +301,6 @@
   },
   {
     "id": "staffer",
-    "total_miles": 2956.3,
     "stops": [
       {
         "name": "Sacramento",
@@ -405,7 +401,6 @@
   },
   {
     "id": "lobbyist",
-    "total_miles": 3036.8,
     "stops": [
       {
         "name": "Los Angeles",
@@ -450,7 +445,7 @@
         "mile": 1992
       },
       {
-        "name": "Springfield, IL",
+        "name": "Springfield",
         "state": "IL",
         "mile": 2088
       },

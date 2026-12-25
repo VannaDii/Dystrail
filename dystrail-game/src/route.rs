@@ -24,14 +24,20 @@ pub struct Place {
 }
 
 /// One role's road from its start city to D.C.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RoadRoute {
     /// The role that starts here.
     pub id: String,
-    /// Road miles from the first place to the last.
-    pub total_miles: f32,
     /// One place per Deluxe trail point, in road order.
     pub stops: Vec<Place>,
+}
+
+impl RoadRoute {
+    /// Road miles from the first place to the last.
+    #[must_use]
+    pub fn total_miles(&self) -> u16 {
+        self.stops.last().map_or(0, |place| place.mile)
+    }
 }
 
 #[must_use]
@@ -77,17 +83,29 @@ pub fn next_place(gs: &GameState, trail: &OtDeluxeTrailPolicy) -> Option<&'stati
     place_at(gs, next)
 }
 
-/// Road miles covered so far: the party's share of the trail, measured along its road.
+/// Road miles covered so far. At a place it is that place's own road mile; between two
+/// places it is the party's share of that leg of the trail, measured along the road.
 #[must_use]
 pub fn road_miles(gs: &GameState, trail: &OtDeluxeTrailPolicy) -> f32 {
-    let trail_miles = f32::from(otdeluxe_trail::total_miles_for_variant(
-        trail,
-        gs.ot_deluxe.route.variant,
-    ));
-    let share = (gs.ot_deluxe.miles_traveled / trail_miles.max(1.0)).clamp(0.0, 1.0);
-    for_state(gs).map_or(gs.ot_deluxe.miles_traveled, |route| {
-        share * route.total_miles
-    })
+    let route = &gs.ot_deluxe.route;
+    let marker = |node| otdeluxe_trail::mile_marker_for_node(trail, route.variant, node);
+    let Some(here) = current_place(gs) else {
+        return gs.ot_deluxe.miles_traveled;
+    };
+    let next = otdeluxe_trail::next_node_index(trail, route.variant, route.current_node_index);
+    let leg = next.and_then(|node| {
+        Some((
+            marker(route.current_node_index)?,
+            marker(node)?,
+            place_at(gs, node)?,
+        ))
+    });
+    let Some((from, to, there)) = leg else {
+        return f32::from(here.mile);
+    };
+    let leg_miles = f32::from(to.saturating_sub(from)).max(1.0);
+    let share = ((gs.ot_deluxe.miles_traveled - f32::from(from)) / leg_miles).clamp(0.0, 1.0);
+    f32::from(here.mile) + share * f32::from(there.mile.saturating_sub(here.mile))
 }
 
 #[cfg(test)]
@@ -96,32 +114,100 @@ mod tests {
     use crate::mechanics::otdeluxe90s::{OtDeluxe90sPolicy, OtDeluxeTrailVariant};
     use crate::otdeluxe_crossings::{node_index_for_river, river_for_index};
 
-    const ROLES: [(&str, &str, &str); 5] = [
-        ("journalist", "Seattle", "WA"),
-        ("satirist", "Portland", "OR"),
-        ("whistleblower", "San Francisco", "CA"),
-        ("staffer", "Sacramento", "CA"),
-        ("lobbyist", "Los Angeles", "CA"),
+    const SHARED_LAST_NINE: [&str; 9] = [
+        "Chicago",
+        "South Bend",
+        "Toledo",
+        "Cleveland",
+        "Pittsburgh",
+        "Cumberland",
+        "Hagerstown",
+        "Frederick",
+        "D.C.",
     ];
+
+    fn first_nine(role: &str) -> [&'static str; 9] {
+        match role {
+            "journalist" => [
+                "Seattle",
+                "Spokane",
+                "Missoula",
+                "Billings",
+                "Rapid City",
+                "Sioux Falls",
+                "Minneapolis",
+                "La Crosse",
+                "Madison",
+            ],
+            "satirist" => [
+                "Portland",
+                "Boise",
+                "Twin Falls",
+                "Salt Lake City",
+                "Denver",
+                "North Platte",
+                "Omaha",
+                "Des Moines",
+                "Iowa City",
+            ],
+            "whistleblower" => [
+                "San Francisco",
+                "Sacramento",
+                "Reno",
+                "Salt Lake City",
+                "Denver",
+                "North Platte",
+                "Omaha",
+                "Des Moines",
+                "Iowa City",
+            ],
+            "staffer" => [
+                "Sacramento",
+                "Reno",
+                "Salt Lake City",
+                "Cheyenne",
+                "Denver",
+                "North Platte",
+                "Omaha",
+                "Des Moines",
+                "Iowa City",
+            ],
+            _ => [
+                "Los Angeles",
+                "Las Vegas",
+                "Flagstaff",
+                "Albuquerque",
+                "Amarillo",
+                "Oklahoma City",
+                "Kansas City",
+                "St. Louis",
+                "Springfield",
+            ],
+        }
+    }
 
     #[test]
     fn each_role_has_a_road_of_one_place_per_trail_point() {
         let policy = OtDeluxe90sPolicy::default();
-        assert_eq!(routes().len(), ROLES.len());
-        for (role, origin, state) in ROLES {
+        let roles = [
+            "journalist",
+            "satirist",
+            "whistleblower",
+            "staffer",
+            "lobbyist",
+        ];
+        assert_eq!(routes().len(), roles.len());
+        for role in roles {
             let route = for_role(role).unwrap_or_else(|| panic!("no road for {role}"));
             let stops = &route.stops;
-            assert_eq!(stops.len(), 18, "{role}");
-            assert_eq!(
-                (stops[0].name.as_str(), stops[0].state.as_str()),
-                (origin, state)
-            );
+            let names: Vec<&str> = stops.iter().map(|place| place.name.as_str()).collect();
+            let expected: Vec<&str> = first_nine(role)
+                .into_iter()
+                .chain(SHARED_LAST_NINE)
+                .collect();
+            assert_eq!(names, expected, "{role}");
             assert_eq!(stops[0].mile, 0, "{role}");
-            assert_eq!(stops[17].name, "D.C.", "{role}");
-            assert!(
-                (f32::from(stops[17].mile) - route.total_miles).abs() < 1.0,
-                "{role} ends at its last place"
-            );
+            assert!(route.total_miles() > 2_800, "{role}");
             assert!(
                 stops.windows(2).all(|pair| pair[0].mile < pair[1].mile),
                 "{role} is in road order"
@@ -148,45 +234,37 @@ mod tests {
     #[test]
     fn a_party_is_placed_on_its_own_road_and_shortcuts_skip_a_place() {
         let trail = OtDeluxe90sPolicy::default().trail;
+        let name = |place: Option<&'static Place>| place.map(|p| p.name.as_str());
         let mut gs = GameState {
             persona_id: Some(String::from("journalist")),
             ..GameState::default()
         };
-        assert_eq!(current_place(&gs).map(|p| p.name.as_str()), Some("Seattle"));
-        assert_eq!(
-            next_place(&gs, &trail).map(|p| p.name.as_str()),
-            Some("Spokane")
-        );
+        assert_eq!(name(current_place(&gs)), Some("Seattle"));
+        assert_eq!(name(next_place(&gs, &trail)), Some("Spokane"));
         assert!(road_miles(&gs, &trail).abs() < 0.01);
 
-        // At the first shortcut choice, the main road goes on to the next town.
+        // At the first shortcut choice (trail mile 932) the party is at that place's own
+        // road mile, and the main road goes on to the next town.
         gs.ot_deluxe.route.current_node_index = otdeluxe_trail::SOUTH_PASS_NODE_INDEX;
-        gs.ot_deluxe.miles_traveled = 989.0;
-        assert_eq!(
-            current_place(&gs).map(|p| p.name.as_str()),
-            Some("La Crosse")
-        );
-        assert_eq!(
-            next_place(&gs, &trail).map(|p| p.name.as_str()),
-            Some("Madison")
-        );
-        let on_main_road = road_miles(&gs, &trail);
-        // The shortcut leaves that town out, and the same ground is a larger share of a
-        // shorter trail.
+        gs.ot_deluxe.miles_traveled = 932.0;
+        assert_eq!(name(current_place(&gs)), Some("La Crosse"));
+        assert_eq!(name(next_place(&gs, &trail)), Some("Madison"));
+        assert!((road_miles(&gs, &trail) - 1885.0).abs() < 0.01);
+        // Taking the shortcut leaves that town out and moves the party nowhere.
         gs.ot_deluxe.route.variant = OtDeluxeTrailVariant::SubletteCutoff;
-        assert_eq!(
-            next_place(&gs, &trail).map(|p| p.name.as_str()),
-            Some("Chicago")
-        );
-        assert!(road_miles(&gs, &trail) > on_main_road);
+        assert_eq!(name(next_place(&gs, &trail)), Some("Chicago"));
+        assert!((road_miles(&gs, &trail) - 1885.0).abs() < 0.01);
+        // Halfway along the shortcut's 125 trail miles is halfway from La Crosse (1,885)
+        // to Chicago (2,175).
+        gs.ot_deluxe.miles_traveled = 994.5;
+        assert!((road_miles(&gs, &trail) - 2030.0).abs() < 0.01);
 
-        // The end of the trail is the end of the road, on either.
+        // The end of the trail is the end of the road.
         gs.ot_deluxe.route.current_node_index = 17;
         gs.ot_deluxe.miles_traveled = 1989.0;
-        assert_eq!(current_place(&gs).map(|p| p.name.as_str()), Some("D.C."));
+        assert_eq!(name(current_place(&gs)), Some("D.C."));
         assert_eq!(next_place(&gs, &trail), None);
-        let total = for_role("journalist").map_or(0.0, |route| route.total_miles);
-        assert!((road_miles(&gs, &trail) - total).abs() < 0.01);
+        assert!((road_miles(&gs, &trail) - 2921.0).abs() < 0.01);
 
         // A saved game carries its role, so it is back on its own road when loaded.
         let saved = serde_json::to_string(&gs).unwrap_or_default();
@@ -195,10 +273,7 @@ mod tests {
             for_state(&loaded).map(|r| r.id.as_str()),
             Some("journalist")
         );
-        assert_eq!(
-            current_place(&loaded).map(|p| p.name.as_str()),
-            Some("D.C.")
-        );
+        assert_eq!(name(current_place(&loaded)), Some("D.C."));
 
         // A party with no role, or one that has no road, travels the default road.
         for persona in [None, Some(String::from("organizer"))] {
@@ -206,10 +281,7 @@ mod tests {
                 persona_id: persona,
                 ..GameState::default()
             };
-            assert_eq!(
-                place_at(&fallback, 0).map(|p| p.name.as_str()),
-                Some("Sacramento")
-            );
+            assert_eq!(name(place_at(&fallback, 0)), Some("Sacramento"));
         }
     }
 }
