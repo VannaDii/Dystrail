@@ -744,7 +744,6 @@ pub struct OtDeluxe90sPolicy {
     pub occupation_advantages: OtDeluxeOccupationAdvantages,
     pub oxen: OtDeluxeOxenPolicy,
     pub travel: OtDeluxeTravelPolicy,
-    #[serde(default)]
     pub navigation: OtDeluxeNavigationPolicy,
     #[serde(default)]
     pub dalles: OtDeluxeDallesPolicy,

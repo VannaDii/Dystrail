@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "पुरवठा संपला!",
     "traveled": "प्रवास केला",
+    "travel-blocked": "आज गाडी पुढे जाऊ शकत नाही.",
     "trade": "व्यापार केला",
     "hunt": "शिकार केला",
     "vehicle": {

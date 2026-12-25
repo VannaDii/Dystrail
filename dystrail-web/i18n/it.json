@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "Scorte esaurite!",
     "traveled": "Viaggiato",
+    "travel-blocked": "Il carro oggi non può muoversi.",
     "trade": "Scambiato",
     "hunt": "Cacciato",
     "vehicle": {

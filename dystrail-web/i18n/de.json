@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "Vorräte erschöpft!",
     "traveled": "Gereist",
+    "travel-blocked": "Der Wagen kommt heute nicht voran.",
     "trade": "Gehandelt",
     "hunt": "Gejagt",
     "vehicle": {

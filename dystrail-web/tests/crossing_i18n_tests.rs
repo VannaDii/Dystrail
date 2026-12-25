@@ -146,3 +146,21 @@ fn missing_key_collection_pushes_missing_entries() {
     let missing = collect_missing_keys(&sample, &expected);
     assert_eq!(missing, expected);
 }
+
+/// A day the wagon is held shows this line on the travel screen, in every language.
+#[test]
+fn every_locale_has_text_for_a_day_the_wagon_is_held() {
+    let mut locales = 0;
+    for entry in std::fs::read_dir("i18n").expect("the i18n folder") {
+        let path = entry.expect("a locale file").path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path).expect("a readable locale file");
+        let json: Value = serde_json::from_str(&content).expect("valid JSON");
+        let text = json["log"]["travel-blocked"].as_str().unwrap_or_default();
+        assert!(!text.trim().is_empty(), "{} has no text", path.display());
+        locales += 1;
+    }
+    assert_eq!(locales, 20);
+}

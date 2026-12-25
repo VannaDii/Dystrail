@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "소모품이 소진되었습니다!",
     "traveled": "여행함",
+    "travel-blocked": "오늘은 마차가 움직일 수 없다.",
     "trade": "거래함",
     "hunt": "사냥함",
     "vehicle": {

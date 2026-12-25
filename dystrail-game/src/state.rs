@@ -3699,7 +3699,8 @@ mod tests {
         for kind in ["lost", "wrong", "impassable"] {
             assert!(stops.get(kind).copied().unwrap_or(0) >= 5, "{stops:?}");
         }
-        assert!((2..=3).contains(&longest), "longest stop {longest} days");
+        // One stop holds the wagon for up to three days; stops can follow one another.
+        assert!(longest >= 2, "longest stop {longest} days");
     }
 
     #[test]

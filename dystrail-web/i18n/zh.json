@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "物资耗尽！",
     "traveled": "已旅行",
+    "travel-blocked": "今天马车无法前进。",
     "trade": "已交易",
     "hunt": "已狩猎",
     "vehicle": {

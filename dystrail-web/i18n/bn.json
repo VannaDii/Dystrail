@@ -127,6 +127,7 @@
     },
     "supplies_depleted": "সাপ্লাই শেষ!",
     "traveled": "ভ্রমণ করেছে",
+    "travel-blocked": "আজ গাড়ি চলতে পারছে না।",
     "trade": "বাণিজ্য করেছে",
     "hunt": "শিকার করেছে",
     "vehicle": {
