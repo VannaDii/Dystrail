@@ -250,6 +250,7 @@ fn render_item_card(idx: usize, def: &StoreItemDef, ctx: &StoreCardContext<'_>) 
         Callback::from(move |_| apply_cart_remove(&cart, idx))
     };
 
+    let step = quantity_step(idx);
     let title_id = format!("otdeluxe-store-item-{idx}");
     let desc_id = format!("otdeluxe-store-desc-{idx}");
     let cap_id = format!("otdeluxe-store-cap-{idx}");
@@ -265,7 +266,7 @@ fn render_item_card(idx: usize, def: &StoreItemDef, ctx: &StoreCardContext<'_>) 
             </div>
             <div class="store-card-body">
                 <div class="store-card-head">
-                    <h2 id={title_id}>{ name }</h2>
+                    <h2 id={title_id}>{ name.clone() }</h2>
                     <span class="store-price">{ price_str }</span>
                 </div>
                 <p id={desc_id} class="muted">{ desc }</p>
@@ -274,7 +275,7 @@ fn render_item_card(idx: usize, def: &StoreItemDef, ctx: &StoreCardContext<'_>) 
                     <button
                         class="store-qty-btn"
                         onclick={on_remove}
-                        aria-label={i18n::t("otdeluxe.store.qty.rem1")}
+                        aria-label={format!("{name} -{step}")}
                         disabled={qty_in_cart == 0}
                     >
                         {"-"}
@@ -283,7 +284,7 @@ fn render_item_card(idx: usize, def: &StoreItemDef, ctx: &StoreCardContext<'_>) 
                     <button
                         class="store-qty-btn"
                         onclick={on_add}
-                        aria-label={i18n::t("otdeluxe.store.qty.add1")}
+                        aria-label={format!("{name} +{step}")}
                         disabled={!can_add}
                     >
                         {"+"}
@@ -348,18 +349,28 @@ fn next_cart_add(
     node_index: u8,
 ) -> Option<Vec<u16>> {
     let current = cart.get(idx).copied().unwrap_or(0);
-    if current >= remaining {
-        return None;
-    }
     let total = cart_total_cents(cart, store_policy, node_index);
-    if total.saturating_add(price) > available_cash {
+    let affordable = available_cash.saturating_sub(total) / price.max(1);
+    let add = quantity_step(idx)
+        .min(remaining.saturating_sub(current))
+        .min(u16::try_from(affordable).unwrap_or(u16::MAX));
+    if add == 0 {
         return None;
     }
     let mut next = cart.to_vec();
     if let Some(entry) = next.get_mut(idx) {
-        *entry = entry.saturating_add(1);
+        *entry = entry.saturating_add(add);
     }
     Some(next)
+}
+
+/// How many units one press adds or removes. Food sells by the pound, so one
+/// press moves 50 pounds.
+fn quantity_step(idx: usize) -> u16 {
+    match STORE_ITEMS.get(idx).map(|def| def.item) {
+        Some(OtDeluxeStoreItem::FoodLb) => 50,
+        _ => 1,
+    }
 }
 
 fn apply_cart_remove(cart: &UseStateHandle<Vec<u16>>, idx: usize) {
@@ -370,7 +381,7 @@ fn apply_cart_remove(cart: &UseStateHandle<Vec<u16>>, idx: usize) {
 fn next_cart_remove(cart: &[u16], idx: usize) -> Vec<u16> {
     let mut next = cart.to_vec();
     if let Some(entry) = next.get_mut(idx) {
-        *entry = entry.saturating_sub(1);
+        *entry = entry.saturating_sub(quantity_step(idx));
     }
     next
 }
@@ -540,6 +551,32 @@ mod tests {
         assert_eq!(lines[0].quantity, 1);
         assert_eq!(lines[1].item, OtDeluxeStoreItem::AmmoBox);
         assert_eq!(lines[1].quantity, 2);
+    }
+
+    #[test]
+    fn food_is_bought_fifty_pounds_a_press_within_cash_and_room() {
+        let policy = OtDeluxe90sPolicy::default().store;
+        let price = u64::from(otdeluxe_store::price_cents_at_node(
+            &policy,
+            OtDeluxeStoreItem::FoodLb,
+            0,
+        ));
+        let food = 1;
+        let mut cart = vec![0_u16; STORE_ITEMS.len()];
+        for _ in 0..20 {
+            cart = next_cart_add(&cart, food, 2000, price, 160_000, &policy, 0).expect("add food");
+        }
+        assert_eq!(cart[food], 1000);
+        assert_eq!(cart_total_cents(&cart, &policy, 0), 20_000);
+
+        let last_room = next_cart_add(&cart, food, 1020, price, 160_000, &policy, 0);
+        assert_eq!(last_room.expect("fill the room left")[food], 1020);
+        let last_cash = next_cart_add(&cart, food, 2000, price, 20_000 + 140, &policy, 0);
+        assert_eq!(last_cash.expect("spend the cash left")[food], 1007);
+        assert!(next_cart_add(&cart, food, 1000, price, 160_000, &policy, 0).is_none());
+
+        assert_eq!(next_cart_remove(&cart, food)[food], 950);
+        assert_eq!(next_cart_remove(&[0, 30, 0, 0, 0, 0, 0], food)[food], 0);
     }
 
     #[test]

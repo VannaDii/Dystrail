@@ -7462,6 +7462,13 @@ impl GameState {
         ot_state
     }
 
+    /// Starts a new run on the Oregon Trail Deluxe rules, with the first store open.
+    pub fn begin_otdeluxe_run(&mut self, occupation: OtDeluxeOccupation) {
+        self.mechanical_policy = MechanicalPolicyId::OtDeluxe90s;
+        self.apply_otdeluxe_start_config(occupation);
+        self.queue_otdeluxe_store_if_available();
+    }
+
     pub fn apply_otdeluxe_start_config(&mut self, occupation: OtDeluxeOccupation) {
         if self.mechanical_policy != MechanicalPolicyId::OtDeluxe90s {
             return;

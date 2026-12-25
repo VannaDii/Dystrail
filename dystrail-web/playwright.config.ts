@@ -21,7 +21,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'PUBLIC_URL=/play trunk serve --release --public-url /play/ --port 8080 --open=false',
+    command: 'PUBLIC_URL=/play trunk serve --release --public-url /play/ --port 8080 --open=false --no-autoreload',
     url: `http://localhost:${PORT}/play/`,
     reuseExistingServer: !process.env.CI,
     cwd: __dirname,

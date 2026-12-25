@@ -64,7 +64,9 @@ pub fn phase_for_state(state: &GameState) -> Phase {
     let otdeluxe_store = state.mechanical_policy == MechanicalPolicyId::OtDeluxe90s
         && state.ot_deluxe.store.pending_node.is_some();
 
-    if state.ending.is_some() || state.stats.pants >= 100 {
+    let pants_gate =
+        state.mechanical_policy == MechanicalPolicyId::DystrailLegacy && state.stats.pants >= 100;
+    if state.ending.is_some() || pants_gate {
         Phase::Result
     } else if state.ot_deluxe.route.pending_prompt.is_some() {
         Phase::RoutePrompt
@@ -169,6 +171,10 @@ mod tests {
         state.ending = None;
         state.stats.pants = 120;
         assert_eq!(phase_for_state(&state), Phase::Result);
+
+        state.mechanical_policy = MechanicalPolicyId::OtDeluxe90s;
+        assert_eq!(phase_for_state(&state), Phase::Travel);
+        state.mechanical_policy = MechanicalPolicyId::DystrailLegacy;
 
         state.current_order = Some(ExecOrder::Shutdown);
         let _ = state.current_order;
