@@ -3736,6 +3736,65 @@ mod tests {
     }
 
     #[test]
+    fn a_day_of_rest_heals_the_party_and_never_past_perfect_health() {
+        let end_cfg = endgame_cfg();
+        let day_at = |health: u16, rest: bool| {
+            let mut state = deluxe_party_on_the_open_trail(9);
+            state.ot_deluxe.health_general = health;
+            if rest {
+                state.intent.pending = DayIntent::Rest;
+                state.intent.rest_days_remaining = 1;
+            }
+            tick_day(&mut state, &end_cfg);
+            state
+        };
+
+        let (travelled, rested) = (day_at(60, false), day_at(60, true));
+        assert_eq!(travelled.weather_state.today, rested.weather_state.today);
+        assert_eq!(
+            rested.ot_deluxe.health_general + 5,
+            travelled.ot_deluxe.health_general,
+            "rest takes five more off poor health than a steady day"
+        );
+        // Rest has its cost: a day and its food, and no ground covered.
+        assert_eq!(rested.day, travelled.day);
+        assert_eq!(
+            rested.ot_deluxe.inventory.food_lbs,
+            travelled.ot_deluxe.inventory.food_lbs
+        );
+        assert!(travelled.miles_traveled_actual > 310.0);
+        assert!((rested.miles_traveled_actual - 310.0).abs() < 0.01);
+
+        assert_eq!(day_at(3, true).ot_deluxe.health_general, 0);
+        assert_eq!(day_at(0, true).ot_deluxe.health_general, 0);
+    }
+
+    #[test]
+    fn the_rest_button_rests_one_healing_day_on_the_deluxe_rules() {
+        let cfg = crate::camp::CampConfig::default_config();
+        let mut rested = deluxe_party_on_the_open_trail(9);
+        let mut travelled = deluxe_party_on_the_open_trail(9);
+        rested.ot_deluxe.health_general = 60;
+        travelled.ot_deluxe.health_general = 60;
+        let (day, pants, sanity) = (rested.day, rested.stats.pants, rested.stats.sanity);
+
+        let outcome = crate::camp::camp_rest_with_endgame(&mut rested, &cfg, &endgame_cfg());
+        tick_day(&mut travelled, &endgame_cfg());
+
+        assert!(outcome.rested);
+        assert_eq!(rested.day, day + 1, "one day passes");
+        assert!((rested.miles_traveled_actual - 310.0).abs() < 0.01);
+        assert_eq!(
+            rested.ot_deluxe.health_general + 5,
+            travelled.ot_deluxe.health_general
+        );
+        // The old rule set's rest effects and wait do not apply.
+        assert_eq!((rested.stats.pants, rested.stats.sanity), (pants, sanity));
+        assert_eq!(rested.camp.rest_cooldown, 0);
+        assert!(matches!(rested.intent.pending, DayIntent::Continue));
+    }
+
+    #[test]
     fn a_stopped_wagon_fits_the_part_when_a_store_sells_it() {
         use crate::otdeluxe_store::OtDeluxeStoreItem;
         let end_cfg = endgame_cfg();
@@ -8745,6 +8804,7 @@ impl GameState {
             party: &self.ot_deluxe.party,
             went_hungry: self.ot_deluxe.went_hungry_today,
             rain_accum: self.ot_deluxe.weather.rain_accum,
+            resting: matches!(self.intent.pending, DayIntent::Rest),
         }
     }
 
