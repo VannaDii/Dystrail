@@ -160,10 +160,13 @@ impl SimulationSession {
         }
 
         self.queue_boss_rest();
-        if self.session.state().otdeluxe_wagon_needs_part() {
-            // A stopped wagon can only get its part by trading, a day at a time.
-            self.session.state_mut().intent.pending = DayIntent::Trade;
+        if let Some(part) = self.session.state().otdeluxe_part_to_trade_for() {
+            // A stopped wagon asks for its part, a day at a time, and takes any offer.
+            let intent = &mut self.session.state_mut().intent;
+            intent.pending = DayIntent::Trade;
+            intent.trade_request = Some(part);
             let outcome = self.session.tick_day();
+            self.session.state_mut().accept_trade_offer();
             return self.finalize_outcome(outcome, None);
         }
         if let Some(outcome) = self.try_forage_day() {
@@ -848,14 +851,29 @@ mod tests {
                 let miles = run.state().ot_deluxe.miles_traveled;
                 let trades = trade_days(run.state());
                 let day = run.state().day;
+                let other_goods = other_goods(run.state());
                 let ended = run.advance(player.as_mut()).game_ended;
                 if stopped {
                     stopped_days += 1;
                     let state = run.state();
+                    if state.day > day {
+                        // It asks for the part alone, so a trade brings nothing else.
+                        assert!(
+                            self::other_goods(state)
+                                .iter()
+                                .zip(other_goods)
+                                .all(|(now, before)| *now <= before),
+                            "seed {seed}: a stopped party traded for something else"
+                        );
+                    }
                     assert!(
                         (state.ot_deluxe.miles_traveled - miles).abs() < f32::EPSILON,
                         "seed {seed}: the wagon moved on day {} with a broken part",
                         state.day
+                    );
+                    assert!(
+                        state.intent.trade_offer.is_none() && state.intent.trade_request.is_none(),
+                        "seed {seed}: a stopped party left an offer or a request unanswered"
                     );
                     // A step that passes no day answered a store or a prompt.
                     assert_eq!(
@@ -879,6 +897,17 @@ mod tests {
         }
         assert!(stopped_days > 0, "no run was ever stopped for a part");
         assert!(recoveries > 0, "no stopped wagon ever moved again");
+    }
+
+    fn other_goods(state: &GameState) -> [u32; 5] {
+        let inventory = &state.ot_deluxe.inventory;
+        [
+            u32::from(state.ot_deluxe.oxen.healthy),
+            u32::from(inventory.clothes_sets),
+            u32::from(inventory.bullets),
+            u32::from(inventory.food_lbs),
+            inventory.cash_cents,
+        ]
     }
 
     fn trade_days(state: &GameState) -> usize {
