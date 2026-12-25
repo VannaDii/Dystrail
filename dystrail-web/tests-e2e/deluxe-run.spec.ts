@@ -54,7 +54,10 @@ test('a new game plays on Oregon Trail Deluxe rules from the first store to the 
     seen.add(screen);
     try {
       if (screen === 'travel') {
-        await page.getByRole('button', { name: /Travel Next Leg/ }).click();
+        // A wagon stopped for a part cannot travel; it trades until the part arrives.
+        const travel = page.getByRole('button', { name: /Travel Next Leg/ });
+        if (await travel.isEnabled()) await travel.click();
+        else await page.getByRole('button', { name: 'Trade', exact: true }).click();
       } else if (screen === 'store') {
         const food = page.locator('.store-card').nth(1).locator('.store-qty-btn').nth(1);
         for (let n = 0; n < 12 && (await food.isEnabled()); n++) await food.click();

@@ -436,6 +436,11 @@ impl<'a> IntentPhase<'a> {
         } else {
             trade::resolve_trade(self.state)
         };
+        // A part the stopped wagon was waiting for is fitted as soon as it is on board.
+        // The trade took the whole day, so the fitting takes no more of it.
+        if self.state.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+            self.state.resolve_breakdown();
+        }
         let kind = EventKind::TradeResolved;
         let severity = EventSeverity::Info;
         let tags = DayTagSet::new();
@@ -503,6 +508,7 @@ impl<'a> PendingPhase<'a> {
             let applied = apply_pending_store_purchase(self.state, pending_node, &lines);
             if applied {
                 self.state.clear_otdeluxe_store_pending();
+                self.state.resolve_breakdown();
             }
             return Some((false, String::from(LOG_STORE), false));
         }

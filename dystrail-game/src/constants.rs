@@ -97,6 +97,9 @@ pub(crate) const MAX_ENCOUNTERS_PER_DAY: u8 = 2;
 /// Hours of the day that answering a scene takes on the Deluxe rules.
 /// Our number: Oregon Trail Deluxe has no scenes and publishes no such cost.
 pub(crate) const SCENE_CHOICE_HOURS: u8 = 1;
+/// Hours a wagon repair or fitting a spare takes on the Deluxe rules. Our number:
+/// Deluxe publishes none.
+pub(crate) const WAGON_REPAIR_HOURS: u8 = 1;
 /// Miles between scenes on the Deluxe rules: one scene at each multiple of this distance.
 /// Our number: about 17 scenes over the 2,083-mile trail, one per stretch between stops.
 pub(crate) const SCENE_SPACING_MILES: f32 = 120.0;
