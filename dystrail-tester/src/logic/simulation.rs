@@ -692,7 +692,8 @@ mod tests {
         for (mechanics, mode, seed) in [
             (MechanicalPolicyId::OtDeluxe90s, GameMode::Classic, 11_u64),
             (MechanicalPolicyId::OtDeluxe90s, GameMode::Deep, 12),
-            (MechanicalPolicyId::DystrailLegacy, GameMode::Classic, 13),
+            // This seed uses the scene rotation queue.
+            (MechanicalPolicyId::DystrailLegacy, GameMode::Classic, 1),
             (MechanicalPolicyId::DystrailLegacy, GameMode::Deep, 14),
         ] {
             let mut unbroken = real_run(mechanics, mode, seed);
@@ -765,6 +766,8 @@ mod tests {
             "current_day_reason_tags",
             "current_day_miles",
             "weather_effects",
+            "events_today",
+            "last_damage",
         ] {
             assert!(fields.remove(added).is_some(), "{added} is saved today");
         }

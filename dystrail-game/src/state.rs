@@ -7045,7 +7045,7 @@ pub enum Ending {
     BossVictory,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DamageCause {
     Starvation,
     ExposureCold,
@@ -7522,7 +7522,7 @@ pub struct GameState {
     pub rng_bundle: Option<Rc<RngBundle>>,
     #[serde(skip)]
     pub data: Option<EncounterData>,
-    #[serde(skip)]
+    #[serde(default)]
     pub last_damage: Option<DamageCause>,
     #[serde(skip)]
     pub decision_traces_today: Vec<EventDecisionTrace>,
