@@ -9,7 +9,7 @@ _What if Oregon Trail took a wrong turn and ended up in DC?_
 ## 🕹️ Gameplay Loop
 
 1. **Boot & Loading** → asset preloading with progress bar, _Press Any Key to Begin_.
-2. **Persona Selection** → choose your character (Journalist, Organizer, Whistleblower, Lobbyist, Staffer, Satirist) with unique stats and abilities.
+2. **Persona Selection** → choose your character (Journalist, Whistleblower, Lobbyist, Staffer, Satirist) with unique stats and abilities.
 3. **Outfitting Store** → purchase supplies and gear before departure.
 4. **Share Code & Mode** → prefilled seed (e.g., `CL-ORANGE42`), paste a friend/streamer's code to replay their run.
 5. **Mode Select** → **Classic** or **The Deep End** (edgier encounters).

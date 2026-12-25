@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% toko"
     },
     "mult": "Pengali ×{mult}",
-    "organizer": {
-      "desc": "Mbangun morale lan kanca.",
-      "name": "Organisasi"
-    },
     "preview": "Wiwitan: Pasokan {sup} · Kapercayan {cred} · Waras {san} · Morale {mor} · Kanca {allies} · Anggaran ${budget}",
     "preview_wait": "Pilih persona kanggo ndeleng rincian.",
     "satirist": {

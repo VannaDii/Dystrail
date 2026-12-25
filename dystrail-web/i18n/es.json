@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% Tienda"
     },
     "mult": "Multiplicador ×{mult}",
-    "organizer": {
-      "desc": "Construye moral y aliados.",
-      "name": "Organizador"
-    },
     "preview": "Inicio: Suministros {sup} · Cred {cred} · San {san} · Mor {mor} · Aliados {allies} · Presupuesto ${budget}",
     "preview_wait": "Selecciona una persona para ver detalles.",
     "satirist": {

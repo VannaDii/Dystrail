@@ -43,7 +43,7 @@ mod tests {
     fn props_eq_compares_budget_and_persona() {
         let state = GameState {
             budget_cents: 1200,
-            persona_id: Some("organizer".to_string()),
+            persona_id: Some("staffer".to_string()),
             ..GameState::default()
         };
         let props_a = OutfittingPageProps {

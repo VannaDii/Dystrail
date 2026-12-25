@@ -34,7 +34,7 @@ const fn weather_badge() -> WeatherBadge {
 fn base_state() -> GameState {
     GameState {
         mode: GameMode::Classic,
-        persona_id: Some("organizer".to_string()),
+        persona_id: Some("staffer".to_string()),
         stats: Stats {
             supplies: 12,
             sanity: 9,

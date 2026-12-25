@@ -133,6 +133,7 @@ use crate::otdeluxe_state::{
     OtDeluxeAfflictionKind, OtDeluxeAfflictionOutcome, OtDeluxeCalendar, OtDeluxeCrossingMethod,
     OtDeluxeDallesChoice, OtDeluxeInventory, OtDeluxePartyState, OtDeluxeRiver, OtDeluxeRiverState,
     OtDeluxeRouteDecision, OtDeluxeRoutePrompt, OtDeluxeState, OtDeluxeTerrain, OtDeluxeWagonState,
+    TRAVELLERS,
 };
 use crate::otdeluxe_store::{OtDeluxeStoreError, OtDeluxeStoreLineItem, OtDeluxeStoreReceipt};
 use crate::otdeluxe_trail;
@@ -281,8 +282,10 @@ impl From<PolicyKind> for String {
     }
 }
 
+const PLACEHOLDER_PARTY_MEMBER_PREFIX: &str = "party.member.";
+
 fn placeholder_party_member_name(slot: usize) -> String {
-    format!("party.member.{slot}.name")
+    format!("{PLACEHOLDER_PARTY_MEMBER_PREFIX}{slot}.name")
 }
 
 #[cfg(debug_assertions)]
@@ -4193,8 +4196,8 @@ mod tests {
     #[test]
     fn apply_persona_updates_stats_and_logs() {
         let persona = Persona {
-            id: "organizer".to_string(),
-            name: "Organizer".to_string(),
+            id: "staffer".to_string(),
+            name: "Staffer".to_string(),
             desc: "Test persona".to_string(),
             score_mult: 1.25,
             start: PersonaStart {
@@ -4214,7 +4217,7 @@ mod tests {
         let mut state = GameState::default();
         state.apply_persona(&persona);
 
-        assert_eq!(state.persona_id.as_deref(), Some("organizer"));
+        assert_eq!(state.persona_id.as_deref(), Some("staffer"));
         assert!((state.score_mult - 1.25).abs() <= f32::EPSILON);
         assert_eq!(state.stats.supplies, 5);
         assert_eq!(state.stats.credibility, 7);
@@ -4227,7 +4230,7 @@ mod tests {
             state
                 .logs
                 .iter()
-                .any(|log| log == "log.persona.selected.organizer")
+                .any(|log| log == "log.persona.selected.staffer")
         );
     }
 
@@ -4390,14 +4393,128 @@ mod tests {
         assert!(rehydrated.ot_deluxe.crossing.chosen_method.is_none());
     }
 
+    fn real_role(id: &str) -> Persona {
+        crate::personas::PersonasList::from_json(include_str!(
+            "../../dystrail-web/static/assets/data/personas.json"
+        ))
+        .expect("the role data loads")
+        .0
+        .into_iter()
+        .find(|persona| persona.id == id)
+        .unwrap_or_else(|| panic!("no role {id}"))
+    }
+
     #[test]
-    fn build_otdeluxe_state_fills_missing_names() {
+    fn a_new_party_is_the_five_travellers_led_by_the_players_role() {
+        let roles_and_names = |state: &GameState| -> Vec<(String, String)> {
+            state
+                .ot_deluxe
+                .party
+                .members
+                .iter()
+                .map(|m| (m.role.clone().unwrap_or_default(), m.name.clone()))
+                .collect()
+        };
+        let pair = |role: &str, name: &str| (role.to_string(), name.to_string());
+
+        // The player is the Lobbyist, names themself and one companion, and leaves the
+        // rest blank.
+        let lobbyist = real_role("lobbyist");
         let mut state = GameState::default();
-        state.party.leader = String::new();
-        state.party.companions = Vec::new();
-        let ot_state = state.build_ot_deluxe_state_from_legacy();
-        assert_eq!(ot_state.party.members.len(), 5);
-        assert_eq!(ot_state.party.members[0].name, "party.member.1.name");
+        state.apply_persona(&lobbyist);
+        state.set_party("Vanna", vec!["", "Robin"]);
+        let (stats, budget_cents) = (state.stats.clone(), state.budget_cents);
+        state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+        assert_eq!(
+            roles_and_names(&state),
+            vec![
+                pair("lobbyist", "Vanna"),
+                pair("journalist", "Dana"),
+                pair("whistleblower", "Robin"),
+                pair("staffer", "Pat"),
+                pair("satirist", "Casey"),
+            ]
+        );
+        // Only the leader's role sets the start and the perks: the four companions carry
+        // a role and a name, and add nothing.
+        assert_eq!(state.stats, stats);
+        assert_eq!(state.budget_cents, budget_cents);
+        assert_eq!(state.mods, lobbyist.mods);
+        assert!((state.score_mult - lobbyist.score_mult).abs() < f32::EPSILON);
+        assert_eq!(state.persona_id.as_deref(), Some("lobbyist"));
+
+        // With no role and no names, the Staffer leads and all five have their own names.
+        let mut unnamed = GameState::default();
+        unnamed.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+        assert_eq!(
+            roles_and_names(&unnamed),
+            vec![
+                pair("staffer", "Pat"),
+                pair("journalist", "Dana"),
+                pair("whistleblower", "Wren"),
+                pair("lobbyist", "Brett"),
+                pair("satirist", "Casey"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_staffer_carries_the_morale_and_allies_the_organizer_had() {
+        let roles = crate::personas::PersonasList::from_json(include_str!(
+            "../../dystrail-web/static/assets/data/personas.json"
+        ))
+        .expect("the role data loads");
+        let ids: Vec<&str> = roles.0.iter().map(|persona| persona.id.as_str()).collect();
+        let travellers: Vec<&str> = TRAVELLERS.iter().map(|(role, _)| *role).collect();
+        assert_eq!(ids, travellers);
+        let staffer = real_role("staffer");
+        assert_eq!((staffer.start.morale, staffer.start.allies), (6, 2));
+    }
+
+    #[test]
+    fn an_old_save_loads_untouched_and_says_why_it_is_old() {
+        // A save from before the Organizer was retired.
+        let mut organizer = GameState {
+            persona_id: Some(String::from("organizer")),
+            ..GameState::default()
+        };
+        organizer.set_party("Ada", vec!["Ben", "Cy", "Di", "Ed"]);
+        // Saves are compared as values: some of a save's tables are written in no set order.
+        let saved = serde_json::to_value(&organizer).expect("the save writes");
+        let loaded: GameState = serde_json::from_value(saved.clone()).expect("the save loads");
+        assert_eq!(loaded.old_save_reason(), Some(OldSaveReason::RetiredRole));
+        assert_eq!(loaded.persona_id.as_deref(), Some("organizer"));
+        assert_eq!(
+            loaded.party.companions,
+            ["Ben", "Cy", "Di", "Ed"].map(String::from)
+        );
+        assert_eq!(
+            serde_json::to_value(&loaded).expect("it writes again"),
+            saved
+        );
+
+        // A save with six people.
+        let mut six = GameState {
+            persona_id: Some(String::from("journalist")),
+            ..GameState::default()
+        };
+        six.party.leader = String::from("Ada");
+        six.party.companions = ["Ben", "Cy", "Di", "Ed", "Flo"].map(String::from).to_vec();
+        let saved = serde_json::to_string(&six).expect("the save writes");
+        let loaded: GameState = serde_json::from_str(&saved).expect("the save loads");
+        assert_eq!(
+            loaded.old_save_reason(),
+            Some(OldSaveReason::MoreThanFiveTravellers)
+        );
+        assert_eq!(loaded.party.companions.len(), 5);
+
+        // A current game is not an old save, with or without a role.
+        let mut current = GameState::default();
+        assert_eq!(current.old_save_reason(), None);
+        current.apply_persona(&real_role("satirist"));
+        current.set_party("Ada", vec!["Ben"]);
+        current.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+        assert_eq!(current.old_save_reason(), None);
     }
 
     #[test]
@@ -6506,6 +6623,7 @@ mod tests {
                         injured_days_remaining: 0,
                         illness_id: None,
                         injury_id: None,
+                        role: None,
                     }],
                 },
                 crossing: OtDeluxeCrossingState {
@@ -7860,6 +7978,15 @@ impl Season {
     }
 }
 
+/// Why a save from an older version of the game cannot be carried on as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OldSaveReason {
+    /// The player's role no longer travels (the Organizer).
+    RetiredRole,
+    /// The party has more than the five who travel now.
+    MoreThanFiveTravellers,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CollapseCause {
@@ -8681,22 +8808,19 @@ impl GameState {
     }
 
     fn build_ot_deluxe_state_from_legacy(&self) -> OtDeluxeState {
-        let mut names = Vec::new();
-        if !self.party.leader.trim().is_empty() {
-            names.push(self.party.leader.clone());
-        }
-        for companion in &self.party.companions {
-            if !companion.trim().is_empty() {
-                names.push(companion.clone());
-            }
-        }
-        if names.len() > 5 {
-            names.truncate(5);
-        }
-        while names.len() < 5 {
-            let slot = names.len() + 1;
-            names.push(placeholder_party_member_name(slot));
-        }
+        // The leader's name, then the four companions'. A blank or unfilled name becomes
+        // that traveller's default name.
+        let names: Vec<String> = std::iter::once(&self.party.leader)
+            .chain(&self.party.companions)
+            .map(|name| {
+                if name.starts_with(PLACEHOLDER_PARTY_MEMBER_PREFIX) {
+                    String::new()
+                } else {
+                    name.clone()
+                }
+            })
+            .collect();
+        let party = OtDeluxePartyState::of_travellers(self.persona_id.as_deref(), &names);
 
         let pace = match self.pace {
             PaceId::Steady => OtDeluxePace::Steady,
@@ -8718,7 +8842,7 @@ impl GameState {
             terrain: OtDeluxeTerrain::default(),
             season: calendar.season(),
             calendar,
-            party: OtDeluxePartyState::from_names(names),
+            party,
             inventory: OtDeluxeInventory {
                 cash_cents,
                 ..OtDeluxeInventory::default()
@@ -12989,6 +13113,24 @@ impl GameState {
     #[must_use]
     pub const fn load() -> Option<Self> {
         // Placeholder - web implementation will handle this
+        None
+    }
+
+    /// Why a loaded game is an old save that cannot be carried on as it is, if it is one.
+    /// It is kept untouched; the screens explain it and offer it for export.
+    #[must_use]
+    pub fn old_save_reason(&self) -> Option<OldSaveReason> {
+        let role_known = |role: &str| TRAVELLERS.iter().any(|(known, _)| *known == role);
+        if self
+            .persona_id
+            .as_deref()
+            .is_some_and(|role| !role_known(role))
+        {
+            return Some(OldSaveReason::RetiredRole);
+        }
+        if self.party.companions.len() > 4 || self.ot_deluxe.party.members.len() > 5 {
+            return Some(OldSaveReason::MoreThanFiveTravellers);
+        }
         None
     }
 

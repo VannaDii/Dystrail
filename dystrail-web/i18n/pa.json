@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% ਸਟੋਰ"
     },
     "mult": "ਗੁਣਕ ×{mult}",
-    "organizer": {
-      "desc": "ਮਨੋਬਲ ਅਤੇ ਸਾਥੀ ਬਣਾਉਂਦਾ ਹੈ।",
-      "name": "ਸੰਗਠਕ"
-    },
     "preview": "ਸ਼ੁਰੂਆਤ: ਸਪਲਾਈ {sup} · ਭਰੋਸਾ {cred} · ਅਕਲ {san} · ਮਨੋਬਲ {mor} · ਸਾਥੀ {allies} · ਬਜਟ ${budget}",
     "preview_wait": "ਵੇਰਵੇ ਦੇਖਣ ਲਈ ਸ਼ਖਸੀਅਤ ਚੁਣੋ।",
     "satirist": {

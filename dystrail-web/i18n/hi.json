@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% दुकान"
     },
     "mult": "गुणक ×{mult}",
-    "organizer": {
-      "desc": "मनोबल और साथियों का निर्माण करता है।",
-      "name": "आयोजक"
-    },
     "preview": "शुरुआत: सामग्री {sup} · विश्वसनीयता {cred} · मानसिकता {san} · मनोबल {mor} · साथी {allies} · बजट ${budget}",
     "preview_wait": "विवरण देखने के लिए भूमिका चुनें।",
     "satirist": {

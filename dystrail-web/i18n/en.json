@@ -277,10 +277,6 @@
       "store_discount_pct": "-{pct}% Store"
     },
     "mult": "Multiplier ×{mult}",
-    "organizer": {
-      "desc": "Builds morale and allies.",
-      "name": "Organizer"
-    },
     "preview": "Starting: Supplies {sup} · Cred {cred} · San {san} · Mor {mor} · Allies {allies} · Budget ${budget}",
     "preview_wait": "Select a persona to see details.",
     "satirist": {

@@ -42,10 +42,7 @@ fn load_encounters() -> EncounterData {
 fn configure_state(seed: u64) -> GameState {
     let encounter_data = load_encounters();
     let personas = load_personas();
-    let persona = personas
-        .get_by_id("organizer")
-        .or_else(|| personas.get_by_id("journalist"))
-        .unwrap();
+    let persona = personas.get_by_id("staffer").expect("the Staffer role");
 
     let mut state = GameState::default().with_seed(seed, GameMode::Deep, encounter_data);
     state.apply_persona(persona);

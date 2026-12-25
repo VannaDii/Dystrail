@@ -164,3 +164,60 @@ fn every_locale_has_text_for_a_day_the_wagon_is_held() {
     }
     assert_eq!(locales, 20);
 }
+
+/// The same five always travel. No language file or role file names a sixth traveller
+/// or the retired Organizer role.
+#[test]
+fn no_file_names_a_sixth_traveller_or_the_organizer_role() {
+    let five = [
+        "journalist",
+        "whistleblower",
+        "lobbyist",
+        "staffer",
+        "satirist",
+    ];
+    let roles: Value = serde_json::from_str(
+        &std::fs::read_to_string("static/assets/data/personas.json").expect("the role file"),
+    )
+    .expect("valid JSON");
+    let mut role_ids: Vec<&str> = roles
+        .as_object()
+        .expect("roles by id")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    role_ids.sort_unstable();
+    let mut expected = five.to_vec();
+    expected.sort_unstable();
+    assert_eq!(role_ids, expected);
+
+    let mut locales = 0;
+    for entry in std::fs::read_dir("i18n").expect("the i18n folder") {
+        let path = entry.expect("a locale file").path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path).expect("a readable locale file");
+        let json: Value = serde_json::from_str(&content).expect("valid JSON");
+        let persona = json["persona"].as_object().expect("a persona section");
+        // A role is an entry with a name and a description.
+        let mut named: Vec<&str> = persona
+            .iter()
+            .filter(|(_, entry)| entry.get("name").is_some() && entry.get("desc").is_some())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        named.sort_unstable();
+        assert_eq!(named, expected, "{}", path.display());
+        assert!(
+            !content.contains("persona.organizer") && !content.contains("\"organizer\""),
+            "{} still names the Organizer role",
+            path.display()
+        );
+        // Travellers are numbered one to five wherever a file numbers them.
+        for sixth in ["member.6", "member_6", "companion.5", "companion_5"] {
+            assert!(!content.contains(sixth), "{} has {sixth}", path.display());
+        }
+        locales += 1;
+    }
+    assert_eq!(locales, 20);
+}

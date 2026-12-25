@@ -398,12 +398,12 @@ mod tests {
     fn persona_resolution_and_headlines() {
         let cfg = ResultConfig::default();
         let persona_state = GameState {
-            persona_id: Some("organizer".into()),
+            persona_id: Some("staffer".into()),
             ..GameState::default()
         };
         assert_eq!(
             resolve_persona_key(&persona_state).as_deref(),
-            Some("persona.organizer.name")
+            Some("persona.staffer.name")
         );
         assert_eq!(resolve_persona_name(&persona_state), None);
 
