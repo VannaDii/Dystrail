@@ -3635,7 +3635,13 @@ mod tests {
         let mut state = party_of_five_with_health(50);
         state.ot_deluxe.party.members[0].sick_days_remaining = 4;
         state.ot_deluxe.party.members[1].injured_days_remaining = 9;
-        assert_eq!(health_after_a_day(state), 49);
+        assert_eq!(health_after_a_day(state.clone()), 49);
+
+        // Someone who dies while ill no longer weighs on the living.
+        state.ot_deluxe.party.members[0].alive = false;
+        assert_eq!(health_after_a_day(state.clone()), 47);
+        state.ot_deluxe.party.members[1].alive = false;
+        assert_eq!(health_after_a_day(state), 45);
     }
 
     #[test]
@@ -3672,7 +3678,7 @@ mod tests {
         let starving = otdeluxe_health_delta(state.otdeluxe_health_delta_context(), policy);
 
         assert_eq!(starving - fed, 10);
-        assert!(starving > 0, "an unfed party must get worse each day");
+        assert_eq!(starving, 20, "an unfed party adds 20 a day");
     }
 
     #[test]
