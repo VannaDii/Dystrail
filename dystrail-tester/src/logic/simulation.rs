@@ -233,7 +233,11 @@ impl SimulationSession {
             let party = &state.ot_deluxe.party;
             let unwell = state.ot_deluxe.health_general >= 35 || party.sick_count() > 0;
             let fed = state.ot_deluxe.inventory.food_lbs >= party.alive_count() * 15;
-            if self.strategy == GameplayStrategy::Conservative && unwell && fed {
+            if self.strategy == GameplayStrategy::Conservative
+                && unwell
+                && fed
+                && state.can_otdeluxe_rest()
+            {
                 state.intent.pending = DayIntent::Rest;
                 state.intent.rest_days_remaining = 1;
             }

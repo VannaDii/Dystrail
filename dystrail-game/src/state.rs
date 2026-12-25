@@ -3795,6 +3795,48 @@ mod tests {
     }
 
     #[test]
+    fn the_rest_button_is_turned_down_when_no_rest_day_can_start() {
+        let cfg = crate::camp::CampConfig::default_config();
+        let assert_turned_down = |mut state: GameState, why: &str| {
+            let (day, health) = (state.day, state.ot_deluxe.health_general);
+            let outcome = crate::camp::camp_rest_with_endgame(&mut state, &cfg, &endgame_cfg());
+            assert!(!outcome.rested, "{why}");
+            assert_eq!(outcome.message, "log.camp.rest.cooldown", "{why}");
+            assert_eq!(
+                (state.day, state.ot_deluxe.health_general),
+                (day, health),
+                "{why}"
+            );
+            assert!(matches!(state.intent.pending, DayIntent::Continue), "{why}");
+            state
+        };
+        let unwell = || {
+            let mut state = deluxe_party_on_the_open_trail(9);
+            state.ot_deluxe.health_general = 60;
+            state
+        };
+
+        let mut begun = unwell();
+        begun.start_of_day();
+        assert_turned_down(begun, "the day has already begun");
+
+        let mut at_river = unwell();
+        at_river.ot_deluxe.crossing.choice_pending = true;
+        assert_turned_down(at_river, "a river choice is waiting");
+
+        // Waiting for a ferry: the wait runs its days and travel resumes with no extra rest.
+        let mut waiting = unwell();
+        waiting.wait.ferry_wait_days_remaining = 2;
+        let mut waiting = assert_turned_down(waiting, "the party is waiting for a ferry");
+        let end_cfg = endgame_cfg();
+        tick_day(&mut waiting, &end_cfg);
+        tick_day(&mut waiting, &end_cfg);
+        assert!((waiting.miles_traveled_actual - 310.0).abs() < 0.01);
+        tick_day(&mut waiting, &end_cfg);
+        assert!(waiting.miles_traveled_actual > 310.0, "travel resumes");
+    }
+
+    #[test]
     fn a_stopped_wagon_fits_the_part_when_a_store_sells_it() {
         use crate::otdeluxe_store::OtDeluxeStoreItem;
         let end_cfg = endgame_cfg();
@@ -12845,6 +12887,19 @@ impl GameState {
             && self.ending.is_none()
             && self.camp.forage_cooldown == 0
             && self.camp.forage_request.is_none()
+    }
+
+    /// Whether a day of rest can start now: a fresh day with no choice or wait in the way.
+    #[must_use]
+    pub fn can_otdeluxe_rest(&self) -> bool {
+        self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s
+            && self.ending.is_none()
+            && !self.day_state.lifecycle.day_initialized
+            && self.ot_deluxe.route.pending_prompt.is_none()
+            && !self.ot_deluxe.crossing.choice_pending
+            && self.ot_deluxe.store.pending_node.is_none()
+            && self.wait.ferry_wait_days_remaining == 0
+            && self.wait.drying_days_remaining == 0
     }
 
     /// Ask to gather food on the next day played. Returns whether the party may.
