@@ -27,6 +27,7 @@ pub mod otdeluxe_trail;
 pub mod pacing;
 pub mod personas;
 pub mod result;
+pub mod route;
 pub mod seed;
 pub mod state;
 pub mod store;
