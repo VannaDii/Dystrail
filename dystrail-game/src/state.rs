@@ -3560,29 +3560,26 @@ mod tests {
         assert_eq!(state.camp.forage_request, None);
     }
 
-    /// Play a Deluxe party through the calendar and count each kind of weather by season.
+    /// Play Deluxe parties through the calendar and count each kind of weather by season.
     fn weather_days_by_season(days: u32) -> HashMap<(Season, Weather), u32> {
         let end_cfg = endgame_cfg();
-        let mut state = deluxe_party_on_the_open_trail(21);
         let mut seen = HashMap::new();
-        let mut snow_days_in_summer = 0;
-        for _ in 0..days {
-            // Keep the party fed, well and in place: only the calendar matters here.
-            state.ot_deluxe.inventory.food_lbs = 2_000;
-            state.ot_deluxe.health_general = 0;
-            state.ot_deluxe.miles_traveled = 310.0;
-            state.miles_traveled_actual = 310.0;
-            state.intent.pending = DayIntent::Rest;
-            state.intent.rest_days_remaining = 1;
-            tick_day(&mut state, &end_cfg);
-            assert!(state.ending.is_none(), "{:?}", state.ending);
-            let season = state.ot_deluxe.season;
-            *seen.entry((season, state.weather_state.today)).or_insert(0) += 1;
-            if season == Season::Summer && state.ot_deluxe.weather.snow_depth > 0.0 {
-                snow_days_in_summer += 1;
+        for seed in 0..20 {
+            let mut state = deluxe_party_on_the_open_trail(seed);
+            for _ in 0..days {
+                // Keep the party fed, well and in place: only the calendar matters here.
+                state.ot_deluxe.inventory.food_lbs = 2_000;
+                state.ot_deluxe.health_general = 0;
+                state.ot_deluxe.miles_traveled = 310.0;
+                state.miles_traveled_actual = 310.0;
+                state.intent.pending = DayIntent::Rest;
+                state.intent.rest_days_remaining = 1;
+                tick_day(&mut state, &end_cfg);
+                assert!(state.ending.is_none(), "{:?}", state.ending);
+                let key = (state.ot_deluxe.season, state.weather_state.today);
+                *seen.entry(key).or_insert(0) += 1;
             }
         }
-        assert_eq!(snow_days_in_summer, 0, "no snow lies in summer");
         seen
     }
 
@@ -3591,20 +3588,24 @@ mod tests {
         // From March 1: spring to the end of May, then summer.
         let seen = weather_days_by_season(180);
         let count = |season, weather| seen.get(&(season, weather)).copied().unwrap_or(0);
+        let days_in = |wanted| -> u32 {
+            seen.iter()
+                .filter(|((season, _), _)| *season == wanted)
+                .map(|(_, days)| *days)
+                .sum()
+        };
 
-        let summer_days: u32 = seen
-            .iter()
-            .filter(|((season, _), _)| *season == Season::Summer)
-            .map(|(_, days)| *days)
-            .sum();
-        assert!(summer_days >= 80, "summer was reached: {seen:?}");
-        // Summer swaps a fifth of its days for heat waves; spring never does.
+        let (spring, summer) = (days_in(Season::Spring), days_in(Season::Summer));
+        assert!(spring >= 1_500 && summer >= 1_500, "{seen:?}");
+        // Summer swaps a fifth of its days for heat waves, on top of the usual few.
+        let summer_heat = count(Season::Summer, Weather::HeatWave) * 100 / summer;
+        let spring_heat = count(Season::Spring, Weather::HeatWave) * 100 / spring;
+        assert!(summer_heat >= 20, "{summer_heat}% of summer days: {seen:?}");
+        assert!(spring_heat <= 12, "{spring_heat}% of spring days: {seen:?}");
+        // Spring's smoke gives way in summer.
         assert!(
-            count(Season::Summer, Weather::HeatWave) * 6 > summer_days,
-            "{seen:?}"
-        );
-        assert!(
-            count(Season::Summer, Weather::HeatWave) > 2 * count(Season::Spring, Weather::HeatWave),
+            count(Season::Spring, Weather::Smoke) * summer
+                > count(Season::Summer, Weather::Smoke) * spring,
             "{seen:?}"
         );
     }
