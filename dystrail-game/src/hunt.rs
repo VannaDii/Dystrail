@@ -107,8 +107,11 @@ const fn is_crowded_location(region: Region) -> bool {
 }
 
 fn carry_cap_lbs(state: &GameState) -> u16 {
+    let policy = &crate::state::default_otdeluxe_policy().hunt;
     let alive = state.otdeluxe_alive_party_count();
-    alive.saturating_mul(100)
+    alive
+        .saturating_mul(policy.carry_cap_lbs_per_alive_member)
+        .min(policy.carry_cap_lbs_max)
 }
 
 fn clamp_u16(value: u32) -> u16 {
@@ -125,6 +128,35 @@ mod tests {
         let mut state = GameState::default();
         state.ot_deluxe.party = OtDeluxePartyState::from_names(["A", "B"]);
         state
+    }
+
+    #[test]
+    fn a_hunt_brings_back_100_lb_alone_and_200_lb_with_company() {
+        let most_brought_back = |names: &[&str]| {
+            (0..200_u8)
+                .map(|seed| {
+                    let mut state = GameState::default();
+                    state.ot_deluxe.party = OtDeluxePartyState::from_names(names.iter().copied());
+                    state.ot_deluxe.inventory.bullets = 40;
+                    state.ot_deluxe.inventory.food_lbs = 0;
+                    let mut rng = rand::rngs::SmallRng::from_seed([seed; 32]);
+                    let outcome = resolve_hunt_with_rng(&mut state, &mut rng);
+                    let HuntOutcome::Success {
+                        food_gained_lbs, ..
+                    } = outcome
+                    else {
+                        panic!("expected a hunt, got {outcome:?}");
+                    };
+                    assert_eq!(state.ot_deluxe.inventory.food_lbs, food_gained_lbs);
+                    food_gained_lbs
+                })
+                .max()
+        };
+
+        // A full day's shooting can bring down 240 lb.
+        assert_eq!(most_brought_back(&["A"]), Some(100));
+        assert_eq!(most_brought_back(&["A", "B"]), Some(200));
+        assert_eq!(most_brought_back(&["A", "B", "C", "D", "E"]), Some(200));
     }
 
     #[test]
