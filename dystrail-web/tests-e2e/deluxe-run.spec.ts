@@ -65,6 +65,8 @@ test('a new game plays on Oregon Trail Deluxe rules from the first store to the 
         await crossRiver(page);
       } else if (screen === 'route') {
         await page.getByText(/^1\)/).first().click();
+      } else if (screen === 'encounter') {
+        await page.locator('#main button:not([disabled])').first().click();
       } else {
         throw new Error(`unexpected screen: ${screen}`);
       }

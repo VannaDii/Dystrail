@@ -61,7 +61,7 @@ test.describe('Dystrail shell navigation + a11y smoke', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-testid="menu-screen"]')).toBeVisible();
 
-    // Start journey -> persona -> mode -> outfitting -> travel
+    // Start journey -> persona -> mode -> first store -> travel
     await menuItems.first().focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/persona/);
@@ -72,9 +72,9 @@ test.describe('Dystrail shell navigation + a11y smoke', () => {
     await page.locator('[data-testid="mode-classic"]').click();
     await page.locator('[data-testid="mode-continue"]').click();
 
-    await expect(page.locator('[data-testid="outfitting-store"]')).toBeVisible();
-    await page.locator('[data-testid="outfitting-store"]').focus();
-    await page.keyboard.press('0');
+    await expect(page.locator('[data-testid="store-screen"]')).toBeVisible();
+    await expect(page).toHaveURL(/\/store/);
+    await page.getByRole('button', { name: /Leave Store/ }).click();
 
     await expect(page.locator('[data-testid="travel-screen"]')).toBeVisible();
     await expect(page).toHaveURL(/\/travel/);
