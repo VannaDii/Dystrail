@@ -3241,6 +3241,58 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_wagon_fits_the_part_when_a_store_sells_it() {
+        use crate::otdeluxe_store::OtDeluxeStoreItem;
+        let end_cfg = endgame_cfg();
+        let mut state = deluxe_party_on_the_open_trail(3);
+        break_a_wagon_part(&mut state, "unrepairable");
+        let broken = state.breakdown.clone().expect("the break is recorded").part;
+        let item = match otdeluxe_spare_for_breakdown(broken) {
+            OtDeluxeSparePart::Wheel => OtDeluxeStoreItem::Wheel,
+            OtDeluxeSparePart::Axle => OtDeluxeStoreItem::Axle,
+            OtDeluxeSparePart::Tongue => OtDeluxeStoreItem::Tongue,
+        };
+        state.ot_deluxe.inventory.cash_cents = 50_000;
+        state.ot_deluxe.store.pending_node = Some(3);
+        assert!(
+            state.set_otdeluxe_store_purchase(vec![OtDeluxeStoreLineItem { item, quantity: 1 }])
+        );
+
+        tick_day(&mut state, &end_cfg);
+
+        assert!(state.breakdown.is_none(), "the bought part was not fitted");
+        assert_eq!(spares(&state), [0, 0, 0]);
+        assert_eq!(
+            state.ot_deluxe.travel.wagon_state,
+            OtDeluxeWagonState::Moving
+        );
+        assert!(!state.day_state.travel.travel_blocked);
+    }
+
+    #[test]
+    fn every_wagon_part_can_be_the_one_that_breaks() {
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..40 {
+            let mut state = deluxe_party_on_the_open_trail(1);
+            let selection = OtDeluxeRandomEventSelection {
+                event_id: String::from("wagon_part_break"),
+                variant_id: Some(String::from("repairable")),
+                chance_roll: 0.0,
+                chance_threshold: 1.0,
+            };
+            let mut rng = SmallRng::seed_from_u64(seed);
+            let (_, _, payload) = state
+                .apply_otdeluxe_random_event_selection(&selection, &mut rng)
+                .expect("the part break applies");
+            seen.insert(payload["part"].as_str().expect("a part").to_owned());
+        }
+        assert_eq!(
+            seen.into_iter().collect::<Vec<_>>(),
+            ["axle", "tongue", "wheel"]
+        );
+    }
+
+    #[test]
     fn otdeluxe_random_event_applies_travel_hazard() {
         let mut state = GameState {
             mechanical_policy: MechanicalPolicyId::OtDeluxe90s,

@@ -437,7 +437,10 @@ impl<'a> IntentPhase<'a> {
             trade::resolve_trade(self.state)
         };
         // A part the stopped wagon was waiting for is fitted as soon as it is on board.
-        self.state.resolve_breakdown();
+        // The trade took the whole day, so the fitting takes no more of it.
+        if self.state.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+            self.state.resolve_breakdown();
+        }
         let kind = EventKind::TradeResolved;
         let severity = EventSeverity::Info;
         let tags = DayTagSet::new();
