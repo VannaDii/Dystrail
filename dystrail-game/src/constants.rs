@@ -94,6 +94,9 @@ pub(crate) const ENCOUNTER_COOLDOWN_DAYS: u8 = 1;
 pub(crate) const ENCOUNTER_SOFT_CAP_THRESHOLD: u32 = 5;
 pub(crate) const ENCOUNTER_HISTORY_WINDOW: usize = 10;
 pub(crate) const MAX_ENCOUNTERS_PER_DAY: u8 = 2;
+/// Hours of the day that answering a scene takes on the Deluxe rules.
+/// Our number: Oregon Trail Deluxe has no scenes and publishes no such cost.
+pub(crate) const SCENE_CHOICE_HOURS: u8 = 1;
 pub(crate) const ENCOUNTER_RECENT_MEMORY: usize = 8;
 pub(crate) const ENCOUNTER_REPEAT_WINDOW_DAYS: u32 = 6;
 pub(crate) const ENCOUNTER_EXTENDED_MEMORY_DAYS: u32 = ENCOUNTER_REPEAT_WINDOW_DAYS * 2;

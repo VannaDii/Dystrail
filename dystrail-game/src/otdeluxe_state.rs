@@ -454,6 +454,9 @@ pub struct OtDeluxeTravelState {
     pub ferry_wait_days_remaining: u8,
     #[serde(default = "default_disease_speed_mult")]
     pub disease_speed_mult: f32,
+    /// Hours of today already spent on something other than travel.
+    #[serde(default)]
+    pub hours_spent_today: u8,
 }
 
 impl Default for OtDeluxeTravelState {
@@ -464,6 +467,7 @@ impl Default for OtDeluxeTravelState {
             blocked_days_remaining: 0,
             ferry_wait_days_remaining: 0,
             disease_speed_mult: default_disease_speed_mult(),
+            hours_spent_today: 0,
         }
     }
 }

@@ -47,20 +47,21 @@ use crate::constants::{
     LOG_VEHICLE_EMERGENCY_LIMP, LOG_VEHICLE_FAILURE, LOG_VEHICLE_FIELD_REPAIR_GUARD,
     LOG_VEHICLE_REPAIR_EMERGENCY, LOG_VEHICLE_REPAIR_SPARE, MAX_ENCOUNTERS_PER_DAY,
     PROBABILITY_FLOOR, PROBABILITY_MAX, REST_TRAVEL_CREDIT_MILES, ROTATION_FORCE_INTERVAL,
-    SANITY_POINT_REWARD, STARVATION_BASE_HP_LOSS, STARVATION_GRACE_DAYS, STARVATION_MAX_STACK,
-    STARVATION_PANTS_GAIN, STARVATION_SANITY_LOSS, TRAVEL_CLASSIC_BASE_DISTANCE,
-    TRAVEL_CLASSIC_PENALTY_FLOOR, TRAVEL_CONFIG_MIN_MULTIPLIER, TRAVEL_HISTORY_WINDOW,
-    TRAVEL_PARTIAL_CLAMP_HIGH, TRAVEL_PARTIAL_CLAMP_LOW, TRAVEL_PARTIAL_MIN_DISTANCE,
-    TRAVEL_PARTIAL_RATIO, TRAVEL_PARTIAL_RECOVERY_RATIO, TRAVEL_RATIO_DEFAULT,
-    TRAVEL_V2_BASE_DISTANCE, TRAVEL_V2_PENALTY_FLOOR, VEHICLE_BASE_TOLERANCE_CLASSIC,
-    VEHICLE_BASE_TOLERANCE_DEEP, VEHICLE_BREAKDOWN_DAMAGE, VEHICLE_BREAKDOWN_PARTIAL_FACTOR,
-    VEHICLE_BREAKDOWN_WEAR, VEHICLE_BREAKDOWN_WEAR_CLASSIC, VEHICLE_CRITICAL_SPEED_FACTOR,
-    VEHICLE_CRITICAL_THRESHOLD, VEHICLE_DEEP_EMERGENCY_HEAL_AGGRESSIVE,
-    VEHICLE_DEEP_EMERGENCY_HEAL_BALANCED, VEHICLE_EMERGENCY_HEAL, VEHICLE_EXEC_MULTIPLIER_DECAY,
-    VEHICLE_EXEC_MULTIPLIER_FLOOR, VEHICLE_HEALTH_MAX, VEHICLE_JURY_RIG_HEAL,
-    VEHICLE_MALNUTRITION_MIN_FACTOR, VEHICLE_MALNUTRITION_PENALTY_PER_STACK,
-    VEHICLE_SPARE_GUARD_SCALE, WEATHER_COLD_SNAP_SPEED, WEATHER_DEFAULT_SPEED,
-    WEATHER_HEAT_WAVE_SPEED, WEATHER_PACE_MULTIPLIER_FLOOR, WEATHER_STORM_SMOKE_SPEED,
+    SANITY_POINT_REWARD, SCENE_CHOICE_HOURS, STARVATION_BASE_HP_LOSS, STARVATION_GRACE_DAYS,
+    STARVATION_MAX_STACK, STARVATION_PANTS_GAIN, STARVATION_SANITY_LOSS,
+    TRAVEL_CLASSIC_BASE_DISTANCE, TRAVEL_CLASSIC_PENALTY_FLOOR, TRAVEL_CONFIG_MIN_MULTIPLIER,
+    TRAVEL_HISTORY_WINDOW, TRAVEL_PARTIAL_CLAMP_HIGH, TRAVEL_PARTIAL_CLAMP_LOW,
+    TRAVEL_PARTIAL_MIN_DISTANCE, TRAVEL_PARTIAL_RATIO, TRAVEL_PARTIAL_RECOVERY_RATIO,
+    TRAVEL_RATIO_DEFAULT, TRAVEL_V2_BASE_DISTANCE, TRAVEL_V2_PENALTY_FLOOR,
+    VEHICLE_BASE_TOLERANCE_CLASSIC, VEHICLE_BASE_TOLERANCE_DEEP, VEHICLE_BREAKDOWN_DAMAGE,
+    VEHICLE_BREAKDOWN_PARTIAL_FACTOR, VEHICLE_BREAKDOWN_WEAR, VEHICLE_BREAKDOWN_WEAR_CLASSIC,
+    VEHICLE_CRITICAL_SPEED_FACTOR, VEHICLE_CRITICAL_THRESHOLD,
+    VEHICLE_DEEP_EMERGENCY_HEAL_AGGRESSIVE, VEHICLE_DEEP_EMERGENCY_HEAL_BALANCED,
+    VEHICLE_EMERGENCY_HEAL, VEHICLE_EXEC_MULTIPLIER_DECAY, VEHICLE_EXEC_MULTIPLIER_FLOOR,
+    VEHICLE_HEALTH_MAX, VEHICLE_JURY_RIG_HEAL, VEHICLE_MALNUTRITION_MIN_FACTOR,
+    VEHICLE_MALNUTRITION_PENALTY_PER_STACK, VEHICLE_SPARE_GUARD_SCALE, WEATHER_COLD_SNAP_SPEED,
+    WEATHER_DEFAULT_SPEED, WEATHER_HEAT_WAVE_SPEED, WEATHER_PACE_MULTIPLIER_FLOOR,
+    WEATHER_STORM_SMOKE_SPEED,
 };
 #[cfg(test)]
 use crate::constants::{ASSERT_MIN_AVG_MPD, FLOAT_EPSILON};
@@ -943,6 +944,167 @@ mod tests {
         let cfg = JourneyCfg::default();
         let kernel = DailyTickKernel::new(&cfg, endgame_cfg);
         kernel.tick_day_with_hook(state, hook)
+    }
+
+    fn scene(id: &str) -> Encounter {
+        Encounter {
+            id: id.to_string(),
+            name: id.to_string(),
+            desc: String::new(),
+            weight: 1,
+            regions: Vec::new(),
+            modes: Vec::new(),
+            choices: vec![Choice {
+                label: "Answer".to_string(),
+                effects: Effects::default(),
+            }],
+            hard_stop: false,
+            major_repair: false,
+            chainable: false,
+        }
+    }
+
+    /// A Deluxe party on open plains with nothing else slowing it down.
+    fn deluxe_party_on_the_plains(pace: OtDeluxePace) -> GameState {
+        let mut state = GameState::default();
+        state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+        state.data = Some(EncounterData::from_encounters(vec![scene("town_hall")]));
+        state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+        state.clear_otdeluxe_store_pending();
+        state.ot_deluxe.oxen.healthy = 6;
+        state.ot_deluxe.inventory.food_lbs = 1_000;
+        state.ot_deluxe.inventory.clothes_sets = 10;
+        state.ot_deluxe.pace = pace;
+        state
+    }
+
+    /// Play one day in which a scene comes up and is answered, and return the miles covered.
+    fn miles_on_a_day_with_a_scene(state: &mut GameState) -> f32 {
+        let end_cfg = endgame_cfg();
+        let before = state.ot_deluxe.miles_traveled;
+        let day = state.day;
+        let outcome = tick_day_with_hook(state, &end_cfg, |state| {
+            state.exec_effects.encounter_delta = 1.0;
+        });
+        assert_eq!(outcome.log_key, "log.encounter");
+        state.apply_choice(0);
+        let outcome = tick_day_with_hook(state, &end_cfg, |state| {
+            state.exec_effects.encounter_delta = -1.0;
+        });
+        assert_eq!(outcome.log_key, LOG_TRAVELED);
+        assert_eq!(state.day, day + 1, "the scene and the travel share one day");
+        state.ot_deluxe.miles_traveled - before
+    }
+
+    fn miles_on_a_quiet_day(state: &mut GameState) -> f32 {
+        let end_cfg = endgame_cfg();
+        let before = state.ot_deluxe.miles_traveled;
+        let outcome = tick_day_with_hook(state, &end_cfg, |state| {
+            state.exec_effects.encounter_delta = -1.0;
+        });
+        assert_eq!(outcome.log_key, LOG_TRAVELED);
+        state.ot_deluxe.miles_traveled - before
+    }
+
+    #[test]
+    fn answering_a_scene_takes_an_hour_from_that_days_travel_and_no_more() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+
+        let with_scene = miles_on_a_day_with_a_scene(&mut state);
+        assert!(
+            (with_scene - 17.5).abs() < 0.01,
+            "seven of eight hours is 17.5 miles, got {with_scene}"
+        );
+
+        let next = miles_on_a_quiet_day(&mut state);
+        assert!(
+            (next - 20.0).abs() < 0.01,
+            "the next day is a full 20 miles, got {next}"
+        );
+        assert_eq!(state.ot_deluxe.travel.hours_spent_today, 0);
+    }
+
+    #[test]
+    fn two_scenes_in_a_day_take_two_hours_and_the_party_covers_no_more_than_the_rest() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        let end_cfg = endgame_cfg();
+        for _ in 0..2 {
+            let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
+                state.exec_effects.encounter_delta = 1.0;
+            });
+            assert_eq!(outcome.log_key, "log.encounter");
+            assert!(
+                state.ot_deluxe.miles_traveled.abs() < 0.01,
+                "no miles are covered while a scene waits for an answer"
+            );
+            state.apply_choice(0);
+        }
+        let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
+            state.exec_effects.encounter_delta = -1.0;
+        });
+        assert_eq!(outcome.log_key, LOG_TRAVELED);
+        assert_eq!(state.day, 2);
+        let miles = state.ot_deluxe.miles_traveled;
+        assert!(
+            (miles - 15.0).abs() < 0.01,
+            "six of eight hours is 15 miles, got {miles}"
+        );
+    }
+
+    #[test]
+    fn a_longer_travel_day_loses_a_smaller_share_to_a_scene() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Grueling);
+        let with_scene = miles_on_a_day_with_a_scene(&mut state);
+        assert!(
+            (with_scene - 37.5).abs() < 0.01,
+            "fifteen of sixteen hours at double speed is 37.5 miles, got {with_scene}"
+        );
+    }
+
+    #[test]
+    fn a_save_made_after_answering_a_scene_keeps_the_hour_spent() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        let end_cfg = endgame_cfg();
+        let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
+            state.exec_effects.encounter_delta = 1.0;
+        });
+        assert_eq!(outcome.log_key, "log.encounter");
+        state.apply_choice(0);
+        assert_eq!(state.ot_deluxe.travel.hours_spent_today, 1);
+
+        let saved = serde_json::to_string(&state).expect("save");
+        let mut loaded: GameState = serde_json::from_str(&saved).expect("load");
+        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+        loaded.data = state.data.clone();
+        assert_eq!(loaded.ot_deluxe.travel.hours_spent_today, 1);
+
+        let before = loaded.ot_deluxe.miles_traveled;
+        let outcome = tick_day_with_hook(&mut loaded, &end_cfg, |state| {
+            state.exec_effects.encounter_delta = -1.0;
+        });
+        assert_eq!(outcome.log_key, LOG_TRAVELED);
+        let miles = loaded.ot_deluxe.miles_traveled - before;
+        assert!((miles - 17.5).abs() < 0.01, "got {miles}");
+    }
+
+    #[test]
+    fn a_save_from_before_the_hour_budget_loads_with_a_full_day() {
+        let state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        let mut saved = serde_json::to_value(&state).expect("save");
+        let removed = saved["ot_deluxe"]["travel"]
+            .as_object_mut()
+            .expect("travel state")
+            .remove("hours_spent_today");
+        assert!(removed.is_some());
+        let mut loaded: GameState = serde_json::from_value(saved).expect("load");
+        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+        loaded.data = state.data.clone();
+        assert_eq!(loaded.ot_deluxe.travel.hours_spent_today, 0);
+        let miles = miles_on_a_quiet_day(&mut loaded);
+        assert!(
+            (miles - 20.0).abs() < 0.01,
+            "a full steady day is 20 miles, got {miles}"
+        );
     }
 
     #[test]
@@ -7714,6 +7876,7 @@ impl GameState {
         }
         self.day_state.travel.traveled_today = false;
         self.day_state.travel.partial_traveled_today = false;
+        self.ot_deluxe.travel.hours_spent_today = 0;
         self.encounters_today = 0;
         self.encounters.occurred_today = false;
         self.prev_miles_traveled = self.miles_traveled_actual;
@@ -11191,6 +11354,9 @@ impl GameState {
             if let Some(log) = &eff.log {
                 self.push_log(log.clone());
             }
+            if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+                self.spend_otdeluxe_day_hours(SCENE_CHOICE_HOURS);
+            }
 
             #[cfg(debug_assertions)]
             if debug_log_enabled() && (eff.hp != 0 || eff.sanity != 0) {
@@ -11557,7 +11723,41 @@ impl GameState {
 
     pub(crate) fn compute_otdeluxe_travel_distance_today(&mut self) -> f32 {
         let policy = default_otdeluxe_policy();
-        self.compute_otdeluxe_miles_for_today(policy)
+        let full = self.compute_otdeluxe_miles_for_today(policy);
+        let share = self.otdeluxe_travel_share_today();
+        if share >= 1.0 {
+            return full;
+        }
+        self.distance_today_raw *= share;
+        self.distance_today *= share;
+        self.partial_distance_today *= share;
+        self.distance_cap_today *= share;
+        self.distance_today
+    }
+
+    /// Travel hours in a day at the current pace, as Oregon Trail Deluxe states them.
+    #[must_use]
+    pub const fn otdeluxe_travel_hours_today(&self) -> u8 {
+        match self.ot_deluxe.pace {
+            OtDeluxePace::Steady => 8,
+            OtDeluxePace::Strenuous => 12,
+            OtDeluxePace::Grueling => 16,
+        }
+    }
+
+    /// Share of today's travel hours left after everything else the day was spent on.
+    #[must_use]
+    pub fn otdeluxe_travel_share_today(&self) -> f32 {
+        let hours = self.otdeluxe_travel_hours_today();
+        let left = hours.saturating_sub(self.ot_deluxe.travel.hours_spent_today);
+        f32::from(left) / f32::from(hours)
+    }
+
+    /// Spend hours of today on something other than travel. Travel gets what is left.
+    pub fn spend_otdeluxe_day_hours(&mut self, hours: u8) {
+        let cap = self.otdeluxe_travel_hours_today();
+        let travel = &mut self.ot_deluxe.travel;
+        travel.hours_spent_today = travel.hours_spent_today.saturating_add(hours).min(cap);
     }
 
     const fn encounter_weather_adjustment(&self) -> (f32, f32) {
