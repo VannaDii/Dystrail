@@ -860,6 +860,10 @@ mod tests {
                         "seed {seed}: the wagon moved on day {} with a broken part",
                         state.day
                     );
+                    assert!(
+                        state.intent.trade_offer.is_none() && state.intent.trade_request.is_none(),
+                        "seed {seed}: a stopped party left an offer or a request unanswered"
+                    );
                     // A step that passes no day answered a store or a prompt.
                     assert_eq!(
                         trade_days(state) - trades,

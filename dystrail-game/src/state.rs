@@ -3326,6 +3326,45 @@ mod tests {
     }
 
     #[test]
+    fn an_offer_falls_through_when_the_goods_asked_for_are_gone() {
+        use crate::trade::{TradeGood, TradeGoodKind, TradeOffer};
+        let mut state = deluxe_party_on_the_open_trail(2);
+        state.intent.trade_offer = Some(TradeOffer {
+            give: TradeGood {
+                kind: TradeGoodKind::Clothes,
+                amount: 3,
+            },
+            receive: TradeGood {
+                kind: TradeGoodKind::Wheel,
+                amount: 1,
+            },
+        });
+        state.ot_deluxe.inventory.clothes_sets = 2;
+        let held = goods_held(&state);
+
+        assert!(!state.accept_trade_offer());
+
+        assert_eq!(goods_held(&state), held);
+        assert_eq!(state.intent.trade_offer, None);
+    }
+
+    #[test]
+    fn a_request_made_on_a_travel_day_does_not_carry_to_a_later_trade() {
+        use crate::trade::TradeGoodKind;
+        let mut state = deluxe_party_on_the_open_trail(2);
+        state.intent.trade_request = Some(TradeGoodKind::Axle);
+        tick_day(&mut state, &endgame_cfg());
+        assert_eq!(state.intent.trade_request, None);
+
+        state.intent.pending = DayIntent::Trade;
+        tick_day(&mut state, &endgame_cfg());
+        assert_eq!(
+            state.intent.trade_offer, None,
+            "a plain trade makes no offer"
+        );
+    }
+
+    #[test]
     fn a_stopped_wagon_asks_for_its_part_and_moves_once_it_accepts_the_offer() {
         let mut state = deluxe_party_on_the_open_trail(5);
         break_a_wagon_part(&mut state, "unrepairable");
@@ -8422,6 +8461,10 @@ impl GameState {
         self.day_state.lifecycle.did_end_of_day = false;
         // Yesterday's trader has moved on.
         self.intent.trade_offer = None;
+        if self.intent.pending != DayIntent::Trade {
+            // A request only counts on the day it is made.
+            self.intent.trade_request = None;
+        }
         if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
             self.day_state.lifecycle.suppress_stop_ratio = true;
             self.region = Self::region_by_miles(self.miles_traveled_actual);
