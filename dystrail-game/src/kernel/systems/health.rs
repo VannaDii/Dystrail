@@ -19,6 +19,8 @@ pub struct OtDeluxeHealthDeltaContext<'a> {
     pub party: &'a OtDeluxePartyState,
     pub went_hungry: bool,
     pub rain_accum: f32,
+    /// The party chose to rest today instead of travelling.
+    pub resting: bool,
 }
 
 /// Today's factors: what the day adds to the party's poor health, before natural recovery.
@@ -27,7 +29,11 @@ pub fn otdeluxe_health_delta(
     context: OtDeluxeHealthDeltaContext<'_>,
     policy: &OtDeluxe90sPolicy,
 ) -> i32 {
-    let pace_penalty = otdeluxe_pace_health_penalty(context.pace, &policy.pace_health_penalty);
+    let pace_penalty = if context.resting {
+        -policy.health.rest_recovery
+    } else {
+        otdeluxe_pace_health_penalty(context.pace, &policy.pace_health_penalty)
+    };
     let rations_penalty = if context.went_hungry {
         policy.rations.no_food_health_penalty
     } else {

@@ -179,6 +179,9 @@ pub struct OtDeluxeHealthPolicy {
     pub drought_threshold: f32,
     #[serde(default)]
     pub drought_penalty: i32,
+    /// What a day of rest takes off the party's poor health, in place of the pace penalty.
+    #[serde(default)]
+    pub rest_recovery: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -959,6 +962,9 @@ impl Default for OtDeluxeHealthPolicy {
             // and no water events.
             drought_threshold: 0.0,
             drought_penalty: 0,
+            // The manual lists "pace (or resting)" as a daily factor with no figure. Ours:
+            // a rest day heals what a strenuous day costs.
+            rest_recovery: 5,
         }
     }
 }
@@ -1192,6 +1198,7 @@ mod tests {
         assert_eq!(policy.health.clothing_penalty_winter, 10);
         assert_eq!(policy.health.affliction_illness_penalty, 2);
         assert_eq!(policy.health.affliction_injury_penalty, 2);
+        assert_eq!(policy.health.rest_recovery, 5);
         assert_f32_eq(policy.health.drought_threshold, 0.0);
         assert_eq!(policy.health.drought_penalty, 0);
         assert_eq!(policy.actions.rest_days_min, 1);

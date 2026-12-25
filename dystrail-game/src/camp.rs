@@ -97,6 +97,27 @@ pub fn camp_rest_with_endgame(
     cfg: &CampConfig,
     endgame_cfg: &EndgameTravelCfg,
 ) -> CampOutcome {
+    if gs.mechanical_policy == crate::MechanicalPolicyId::OtDeluxe90s {
+        // On the Deluxe rules a rest is one day off the trail, and the day itself heals.
+        if !gs.can_otdeluxe_rest() {
+            return CampOutcome {
+                message: String::from("log.camp.rest.cooldown"),
+                rested: false,
+                supplies_delta: 0,
+            };
+        }
+        gs.intent.pending = crate::state::DayIntent::Rest;
+        gs.intent.rest_days_remaining = 1;
+        let journey_cfg = resolve_cfg_for_state(gs);
+        DailyTickKernel::new(&journey_cfg, endgame_cfg).tick_day(gs);
+        gs.day_state.rest.rest_requested = false;
+        gs.push_log("log.camp.rest");
+        return CampOutcome {
+            message: String::from("log.camp.rest"),
+            rested: true,
+            supplies_delta: 0,
+        };
+    }
     let rest_cfg = &cfg.rest;
     if rest_cfg.day == 0 {
         return CampOutcome {

@@ -226,6 +226,23 @@ impl SimulationSession {
     }
 
     fn try_rest_day(&mut self) -> Option<TurnOutcome> {
+        if self.session.state().mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+            // The careful player rests a day when health is fair or worse or someone is ill,
+            // and has food for it. An injury takes a month to mend, too long to sit out.
+            let state = self.session.state_mut();
+            let party = &state.ot_deluxe.party;
+            let unwell = state.ot_deluxe.health_general >= 35 || party.sick_count() > 0;
+            let fed = state.ot_deluxe.inventory.food_lbs >= party.alive_count() * 15;
+            if self.strategy == GameplayStrategy::Conservative
+                && unwell
+                && fed
+                && state.can_otdeluxe_rest()
+            {
+                state.intent.pending = DayIntent::Rest;
+                state.intent.rest_days_remaining = 1;
+            }
+            return None;
+        }
         let wants_rest = {
             let state = self.session.state();
             state.day_state.rest.rest_requested || state.should_auto_rest()
@@ -956,43 +973,60 @@ mod tests {
             .count()
     }
 
+    /// Play Deluxe runs and return how many arrive, checking each ends in one of the two ways.
+    fn deluxe_arrivals(strategy: GameplayStrategy, seeds: std::ops::RangeInclusive<u64>) -> u32 {
+        let mut arrivals = 0;
+        for seed in seeds {
+            let state = play_deluxe_run(strategy, seed);
+            let alive = state.ot_deluxe.party.alive_count();
+            let context = format!(
+                "{strategy} seed {seed}: day {}, {:.0} miles, {alive} alive, ending {:?}",
+                state.ot_deluxe.day, state.ot_deluxe.miles_traveled, state.ending
+            );
+            // A party whose last traveller dies on the day it reaches the end is lost.
+            let arrived = state.ending == Some(Ending::BossVictory);
+            assert!(state.ending.is_some(), "run never ended: {context}");
+            assert!(
+                arrived != (alive == 0),
+                "run must end by arriving with survivors or by losing everyone: {context}"
+            );
+            if arrived {
+                arrivals += 1;
+                assert!(
+                    state.ot_deluxe.miles_traveled >= state.trail_distance,
+                    "{context}"
+                );
+                assert!(state.ot_deluxe.oxen.total() > 0, "{context}");
+                assert!((90..=240).contains(&state.ot_deluxe.day), "{context}");
+            }
+        }
+        arrivals
+    }
+
     #[test]
     fn deluxe_runs_end_only_by_arriving_or_losing_the_whole_party() {
-        let strategies = [
+        let arrivals: u32 = [
             GameplayStrategy::Balanced,
             GameplayStrategy::Conservative,
             GameplayStrategy::Aggressive,
             GameplayStrategy::ResourceManager,
-        ];
-        let mut arrivals = 0;
-        for strategy in strategies {
-            for seed in 1..=25_u64 {
-                let state = play_deluxe_run(strategy, seed);
-                let alive = state.ot_deluxe.party.alive_count();
-                let context = format!(
-                    "{strategy} seed {seed}: day {}, {:.0} miles, {alive} alive, ending {:?}",
-                    state.ot_deluxe.day, state.ot_deluxe.miles_traveled, state.ending
-                );
-                // A party whose last traveller dies on the day it reaches the end is lost.
-                let arrived = state.ending == Some(Ending::BossVictory);
-                assert!(state.ending.is_some(), "run never ended: {context}");
-                assert!(
-                    arrived != (alive == 0),
-                    "run must end by arriving with survivors or by losing everyone: {context}"
-                );
-                if arrived {
-                    arrivals += 1;
-                    assert!(
-                        state.ot_deluxe.miles_traveled >= state.trail_distance,
-                        "{context}"
-                    );
-                    assert!(state.ot_deluxe.oxen.total() > 0, "{context}");
-                    assert!((90..=240).contains(&state.ot_deluxe.day), "{context}");
-                }
-            }
-        }
-        // A guard that the trail stays winnable, not a balance target.
+        ]
+        .into_iter()
+        .map(|strategy| deluxe_arrivals(strategy, 1..=25))
+        .sum();
+        // A guard that the trail stays winnable for careless play, not a balance target.
         assert!(arrivals >= 33, "only {arrivals} of 100 runs arrived");
+    }
+
+    #[test]
+    fn a_careful_deluxe_player_arrives_at_least_half_the_time() {
+        // The conservative player buys spare clothes, spare parts and extra oxen, which is
+        // all that careful play can do on these rules today.
+        let arrivals = deluxe_arrivals(GameplayStrategy::Conservative, 1..=100);
+        assert!(
+            arrivals >= 50,
+            "only {arrivals} of 100 careful runs arrived"
+        );
     }
 
     #[test]
