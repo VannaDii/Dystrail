@@ -3542,23 +3542,100 @@ mod tests {
         assert!((state.encounter_chance_today - 0.7).abs() < f32::EPSILON);
     }
 
-    #[test]
-    fn otdeluxe_health_update_applies_pace_and_rations() {
+    fn party_of_five_with_health(health: u16) -> GameState {
         let mut state = GameState::default();
-        let policy = default_otdeluxe_policy();
-        state.ot_deluxe.health_general = 20;
-        state.ot_deluxe.pace = OtDeluxePace::Grueling;
-        state.ot_deluxe.rations = OtDeluxeRations::BareBones;
+        state.ot_deluxe.party = OtDeluxePartyState::from_names(["A", "B", "C", "D", "E"]);
+        state.ot_deluxe.inventory.food_lbs = 500;
+        state.ot_deluxe.inventory.clothes_sets = 10;
+        state.ot_deluxe.health_general = health;
+        state
+    }
 
-        let delta = state.apply_otdeluxe_health_update();
+    fn health_after_a_day(mut state: GameState) -> u16 {
+        state.apply_otdeluxe_health_update();
+        state.ot_deluxe.health_general
+    }
 
-        let expected_delta = otdeluxe_health_delta(state.otdeluxe_health_delta_context(), policy);
-        let expected_health = (20 + expected_delta).max(0);
-        assert_eq!(delta, expected_delta);
+    #[test]
+    fn a_tenth_of_poor_health_heals_each_day_before_the_day_adds_its_own() {
+        let mut state = party_of_five_with_health(100);
+        assert_eq!(state.apply_otdeluxe_health_update(), -10);
+        assert_eq!(state.ot_deluxe.health_general, 90);
+        assert_eq!(state.apply_otdeluxe_health_update(), -9);
+        assert_eq!(state.ot_deluxe.health_general, 81);
+
+        // An easy day brings even a nearly well party all the way back.
+        let mut nearly_well = party_of_five_with_health(3);
+        for _ in 0..3 {
+            nearly_well.apply_otdeluxe_health_update();
+        }
+        assert_eq!(nearly_well.ot_deluxe.health_general, 0);
+
+        // A hard pace on short rations adds 20 a day: the party settles far past the
+        // 140 at which it dies, where the old flat recovery of 10 let it climb without end.
+        let mut driven = party_of_five_with_health(0);
+        driven.ot_deluxe.pace = OtDeluxePace::Grueling;
+        driven.ot_deluxe.rations = OtDeluxeRations::BareBones;
+        assert_eq!(driven.apply_otdeluxe_health_update(), 20);
+        for _ in 0..200 {
+            driven.apply_otdeluxe_health_update();
+        }
+        assert_eq!(driven.ot_deluxe.health_general, 191);
+
+        // A strenuous pace alone settles in fair health and never kills.
+        let mut brisk = party_of_five_with_health(0);
+        brisk.ot_deluxe.pace = OtDeluxePace::Strenuous;
+        for _ in 0..200 {
+            brisk.apply_otdeluxe_health_update();
+        }
+        assert_eq!(brisk.ot_deluxe.health_general, 41);
+    }
+
+    #[test]
+    fn hard_weather_wears_on_the_party_and_clothes_only_matter_in_the_cold() {
+        let day = |weather: Weather, clothes: u16| {
+            let mut state = party_of_five_with_health(50);
+            state.weather_state.today = weather;
+            state.ot_deluxe.inventory.clothes_sets = clothes;
+            health_after_a_day(state)
+        };
+        assert_eq!(day(Weather::Clear, 10), 45);
+        assert_eq!(day(Weather::HeatWave, 10), 50);
+        assert_eq!(day(Weather::Storm, 10), 48);
+        assert_eq!(day(Weather::Smoke, 10), 48);
         assert_eq!(
-            state.ot_deluxe.health_general,
-            u16::try_from(expected_health).unwrap_or(u16::MAX)
+            day(Weather::ColdSnap, 10),
+            50,
+            "two sets each keep the cold out"
         );
+        assert_eq!(
+            day(Weather::ColdSnap, 9),
+            60,
+            "one set short and the cold bites"
+        );
+        assert_eq!(
+            day(Weather::Clear, 0),
+            45,
+            "no clothes are needed on a mild day"
+        );
+        assert_eq!(day(Weather::HeatWave, 0), 50);
+
+        let mut winter = party_of_five_with_health(50);
+        winter.ot_deluxe.season = Season::Winter;
+        winter.ot_deluxe.inventory.clothes_sets = 0;
+        assert_eq!(
+            health_after_a_day(winter),
+            55,
+            "winter needs clothes whatever the day"
+        );
+    }
+
+    #[test]
+    fn each_ill_or_injured_traveller_wears_on_the_whole_party() {
+        let mut state = party_of_five_with_health(50);
+        state.ot_deluxe.party.members[0].sick_days_remaining = 4;
+        state.ot_deluxe.party.members[1].injured_days_remaining = 9;
+        assert_eq!(health_after_a_day(state), 49);
     }
 
     #[test]
@@ -3576,11 +3653,7 @@ mod tests {
 
         let delta = otdeluxe_health_delta(state.otdeluxe_health_delta_context(), &policy);
 
-        let expected = policy.health.recovery_baseline
-            + policy.pace_health_penalty.steady
-            + policy.rations.health_penalty[0]
-            + 7
-            + 5;
+        let expected = policy.pace_health_penalty.steady + policy.rations.health_penalty[0] + 7 + 5;
         assert_eq!(delta, expected);
     }
 
@@ -5111,7 +5184,13 @@ mod tests {
             ..OtDeluxeInventory::default()
         };
         assert_eq!(
-            otdeluxe_clothing_health_penalty(Season::Winter, &inventory, 1, &health_policy),
+            otdeluxe_clothing_health_penalty(
+                Season::Winter,
+                Weather::Clear,
+                &inventory,
+                1,
+                &health_policy
+            ),
             0
         );
 
@@ -5119,12 +5198,24 @@ mod tests {
         health_policy.clothing_sets_per_person = 1;
         inventory.clothes_sets = 2;
         assert_eq!(
-            otdeluxe_clothing_health_penalty(Season::Winter, &inventory, 1, &health_policy),
+            otdeluxe_clothing_health_penalty(
+                Season::Winter,
+                Weather::Clear,
+                &inventory,
+                1,
+                &health_policy
+            ),
             0
         );
         inventory.clothes_sets = 0;
         assert_eq!(
-            otdeluxe_clothing_health_penalty(Season::Winter, &inventory, 1, &health_policy),
+            otdeluxe_clothing_health_penalty(
+                Season::Winter,
+                Weather::Clear,
+                &inventory,
+                1,
+                &health_policy
+            ),
             5
         );
 
@@ -8344,12 +8435,14 @@ impl GameState {
 
     pub(crate) fn apply_otdeluxe_health_update(&mut self) -> i32 {
         let policy = default_otdeluxe_policy();
-        let total_delta = otdeluxe_health_delta(self.otdeluxe_health_delta_context(), policy);
+        let factors = otdeluxe_health_delta(self.otdeluxe_health_delta_context(), policy);
         let current = i32::from(self.ot_deluxe.health_general);
-        let next = (current + total_delta).max(0);
+        // Natural recovery first, rounded up so that a rested party gets back to ideal health.
+        let recovered = (current * i32::from(policy.health.recovery_percent) + 99) / 100;
+        let next = (current - recovered + factors).max(0);
         self.ot_deluxe.health_general = u16::try_from(next).unwrap_or(u16::MAX);
         self.update_otdeluxe_death_imminent(&policy.health);
-        total_delta
+        next - current
     }
 
     fn update_otdeluxe_death_imminent(&mut self, policy: &OtDeluxeHealthPolicy) {

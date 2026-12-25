@@ -238,9 +238,9 @@ fn validate_otdeluxe_crossing_thresholds(policy: &OtDeluxe90sPolicy) -> Result<(
 fn validate_otdeluxe_health(policy: &OtDeluxe90sPolicy) -> Result<()> {
     use dystrail_game::otdeluxe_state::{OtDeluxeAfflictionKind, OtDeluxePartyState};
     ensure!(
-        policy.health.recovery_baseline == -10,
-        "OTDeluxe recovery baseline {baseline} != -10",
-        baseline = policy.health.recovery_baseline
+        policy.health.recovery_percent == 10,
+        "OTDeluxe daily recovery {percent}% != 10%",
+        percent = policy.health.recovery_percent
     );
     ensure!(
         policy.health.death_threshold == 140,
