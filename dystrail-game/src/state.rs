@@ -3522,6 +3522,35 @@ mod tests {
     }
 
     #[test]
+    fn a_party_lost_today_gathers_nothing_and_a_finished_game_takes_no_request() {
+        use crate::camp::ForageKind;
+        let mut state = deluxe_party_on_the_open_trail(9);
+        assert!(state.request_otdeluxe_forage(ForageKind::Glean));
+        state.ot_deluxe.health_general = 200;
+        state.ot_deluxe.death_imminent_days_remaining = 1;
+        let food = state.ot_deluxe.inventory.food_lbs;
+        let logs = state.logs.len();
+
+        tick_day(&mut state, &endgame_cfg());
+
+        assert!(
+            matches!(state.ending, Some(Ending::Collapse { .. })),
+            "{:?}",
+            state.ending
+        );
+        assert!(state.ot_deluxe.inventory.food_lbs <= food);
+        assert_eq!(state.camp.forage_cooldown, 0);
+        assert_eq!(state.camp.forage_request, None);
+        assert!(
+            !state.logs[logs..]
+                .iter()
+                .any(|log| log == "log.camp.forage")
+        );
+        assert!(!state.request_otdeluxe_forage(ForageKind::Forage));
+        assert_eq!(state.camp.forage_request, None);
+    }
+
+    #[test]
     fn the_old_rules_do_not_take_a_deluxe_forage_request() {
         let mut state = GameState {
             mechanical_policy: MechanicalPolicyId::DystrailLegacy,
@@ -12592,7 +12621,8 @@ impl GameState {
         let Some(kind) = self.camp.forage_request.take() else {
             return;
         };
-        if self.mechanical_policy != MechanicalPolicyId::OtDeluxe90s {
+        // A party lost in today's health step gathers nothing.
+        if self.mechanical_policy != MechanicalPolicyId::OtDeluxe90s || self.ending.is_some() {
             return;
         }
         self.spend_otdeluxe_day_hours(crate::constants::FORAGE_HOURS);

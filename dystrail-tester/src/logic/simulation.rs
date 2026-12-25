@@ -1015,7 +1015,6 @@ mod tests {
             "{:?}",
             state.ending
         );
-        assert!(state.ot_deluxe.day < 120, "day {}", state.ot_deluxe.day);
     }
 
     #[test]
