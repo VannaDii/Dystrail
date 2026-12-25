@@ -690,6 +690,95 @@ mod tests {
         session.into_state()
     }
 
+    #[test]
+    fn every_role_travels_its_own_road_from_its_city_to_dc() {
+        use dystrail_game::mechanics::otdeluxe90s::OtDeluxe90sPolicy;
+        use dystrail_game::route;
+
+        let trail = OtDeluxe90sPolicy::default().trail;
+        let (mut by_full_trail, mut by_shortcut) = (0, 0);
+        // The careful player keeps to the full trail; the aggressive one takes both shortcuts.
+        let strategies = [GameplayStrategy::Conservative, GameplayStrategy::Aggressive];
+        for (seed, strategy) in (1..=8).flat_map(|seed| strategies.map(|s| (seed, s))) {
+            for (role, origin) in [
+                ("journalist", "Seattle"),
+                ("satirist", "Portland"),
+                ("whistleblower", "San Francisco"),
+                ("staffer", "Sacramento"),
+                ("lobbyist", "Los Angeles"),
+            ] {
+                let mut session = SimulationSession::new(
+                    SimulationConfig::new(GameMode::Classic, strategy, seed)
+                        .with_max_days(400)
+                        .with_mechanics(MechanicalPolicyId::OtDeluxe90s),
+                    EncounterData::empty(),
+                    CampConfig::default(),
+                    &EndgameTravelCfg::default_config(),
+                    BossConfig::default(),
+                );
+                session.state_mut().persona_id = Some(String::from(role));
+                let road = route::for_role(role).expect("a road for the role");
+                let mut policy = strategy.create_policy(seed);
+                let mut visited = vec![origin.to_string()];
+                let mut road_miles = 0.0_f32;
+                for _ in 0..800 {
+                    let ended = session.advance(policy.as_mut()).game_ended;
+                    let state = session.state();
+                    let node = usize::from(state.ot_deluxe.route.current_node_index);
+                    let here = route::current_place(state).expect("a place at every point");
+                    assert_eq!(here, &road.stops[node], "{role} seed {seed}");
+                    if visited.last() != Some(&here.name) {
+                        visited.push(here.name.clone());
+                    }
+                    if let Some(next) = route::next_place(state, &trail) {
+                        assert!(next.mile > here.mile, "{role}: the road only goes on");
+                    }
+                    let miles = route::road_miles(state, &trail);
+                    assert!(
+                        miles >= road_miles,
+                        "{role} seed {seed}: road miles ran back"
+                    );
+                    road_miles = miles;
+                    if ended {
+                        break;
+                    }
+                }
+                let state = session.state();
+                if state.ending != Some(Ending::BossVictory) {
+                    continue;
+                }
+                assert_eq!(visited.last().map(String::as_str), Some("D.C."));
+                assert!((road_miles - road.total_miles).abs() < 0.01);
+                // Every place was reached in road order; a shortcut leaves out one town.
+                let skipped: Vec<&str> = road
+                    .stops
+                    .iter()
+                    .map(|place| place.name.as_str())
+                    .filter(|name| !visited.iter().any(|seen| seen == name))
+                    .collect();
+                let variant = state.ot_deluxe.route.variant;
+                let expected: Vec<&str> = [(8_u8, 7_usize), (15, 14)]
+                    .into_iter()
+                    .filter(|(node, _)| {
+                        dystrail_game::otdeluxe_trail::mile_marker_for_node(&trail, variant, *node)
+                            .is_none()
+                    })
+                    .map(|(node, _)| road.stops[usize::from(node)].name.as_str())
+                    .collect();
+                assert_eq!(skipped, expected, "{role} seed {seed}: {visited:?}");
+                if expected.is_empty() {
+                    by_full_trail += 1;
+                } else {
+                    by_shortcut += 1;
+                }
+            }
+        }
+        assert!(
+            by_full_trail >= 5 && by_shortcut >= 5,
+            "arrivals by the full trail {by_full_trail}, by a shortcut {by_shortcut}"
+        );
+    }
+
     fn real_scenes() -> EncounterData {
         EncounterData::from_json(include_str!(
             "../../../dystrail-web/static/assets/data/game.json"

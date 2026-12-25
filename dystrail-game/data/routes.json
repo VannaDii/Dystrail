@@ -1,0 +1,507 @@
+[
+  {
+    "id": "journalist",
+    "total_miles": 2921.0,
+    "stops": [
+      {
+        "name": "Seattle",
+        "state": "WA",
+        "mile": 0
+      },
+      {
+        "name": "Spokane",
+        "state": "WA",
+        "mile": 280,
+        "river": "Spokane River"
+      },
+      {
+        "name": "Missoula",
+        "state": "MT",
+        "mile": 478,
+        "river": "Clark Fork"
+      },
+      {
+        "name": "Billings",
+        "state": "MT",
+        "mile": 823
+      },
+      {
+        "name": "Rapid City",
+        "state": "SD",
+        "mile": 1140
+      },
+      {
+        "name": "Sioux Falls",
+        "state": "SD",
+        "mile": 1487
+      },
+      {
+        "name": "Minneapolis",
+        "state": "MN",
+        "mile": 1725
+      },
+      {
+        "name": "La Crosse",
+        "state": "WI",
+        "mile": 1885
+      },
+      {
+        "name": "Madison",
+        "state": "WI",
+        "mile": 2027
+      },
+      {
+        "name": "Chicago",
+        "state": "IL",
+        "mile": 2175,
+        "river": "Chicago River"
+      },
+      {
+        "name": "South Bend",
+        "state": "IN",
+        "mile": 2270
+      },
+      {
+        "name": "Toledo",
+        "state": "OH",
+        "mile": 2423
+      },
+      {
+        "name": "Cleveland",
+        "state": "OH",
+        "mile": 2540,
+        "river": "Cuyahoga River"
+      },
+      {
+        "name": "Pittsburgh",
+        "state": "PA",
+        "mile": 2673
+      },
+      {
+        "name": "Cumberland",
+        "state": "MD",
+        "mile": 2779
+      },
+      {
+        "name": "Hagerstown",
+        "state": "MD",
+        "mile": 2847
+      },
+      {
+        "name": "Frederick",
+        "state": "MD",
+        "mile": 2874,
+        "river": "Potomac River"
+      },
+      {
+        "name": "D.C.",
+        "state": "DC",
+        "mile": 2921
+      }
+    ]
+  },
+  {
+    "id": "satirist",
+    "total_miles": 3053.0,
+    "stops": [
+      {
+        "name": "Portland",
+        "state": "OR",
+        "mile": 0
+      },
+      {
+        "name": "Boise",
+        "state": "ID",
+        "mile": 431,
+        "river": "Boise River"
+      },
+      {
+        "name": "Twin Falls",
+        "state": "ID",
+        "mile": 559,
+        "river": "Snake River"
+      },
+      {
+        "name": "Salt Lake City",
+        "state": "UT",
+        "mile": 770
+      },
+      {
+        "name": "Denver",
+        "state": "CO",
+        "mile": 1290
+      },
+      {
+        "name": "North Platte",
+        "state": "NE",
+        "mile": 1555
+      },
+      {
+        "name": "Omaha",
+        "state": "NE",
+        "mile": 1836
+      },
+      {
+        "name": "Des Moines",
+        "state": "IA",
+        "mile": 1970
+      },
+      {
+        "name": "Iowa City",
+        "state": "IA",
+        "mile": 2085
+      },
+      {
+        "name": "Chicago",
+        "state": "IL",
+        "mile": 2307,
+        "river": "Chicago River"
+      },
+      {
+        "name": "South Bend",
+        "state": "IN",
+        "mile": 2402
+      },
+      {
+        "name": "Toledo",
+        "state": "OH",
+        "mile": 2555
+      },
+      {
+        "name": "Cleveland",
+        "state": "OH",
+        "mile": 2672,
+        "river": "Cuyahoga River"
+      },
+      {
+        "name": "Pittsburgh",
+        "state": "PA",
+        "mile": 2805
+      },
+      {
+        "name": "Cumberland",
+        "state": "MD",
+        "mile": 2911
+      },
+      {
+        "name": "Hagerstown",
+        "state": "MD",
+        "mile": 2979
+      },
+      {
+        "name": "Frederick",
+        "state": "MD",
+        "mile": 3006,
+        "river": "Potomac River"
+      },
+      {
+        "name": "D.C.",
+        "state": "DC",
+        "mile": 3053
+      }
+    ]
+  },
+  {
+    "id": "whistleblower",
+    "total_miles": 3019.6,
+    "stops": [
+      {
+        "name": "San Francisco",
+        "state": "CA",
+        "mile": 0
+      },
+      {
+        "name": "Sacramento",
+        "state": "CA",
+        "mile": 87,
+        "river": "Sacramento River"
+      },
+      {
+        "name": "Reno",
+        "state": "NV",
+        "mile": 218,
+        "river": "Truckee River"
+      },
+      {
+        "name": "Salt Lake City",
+        "state": "UT",
+        "mile": 737
+      },
+      {
+        "name": "Denver",
+        "state": "CO",
+        "mile": 1256
+      },
+      {
+        "name": "North Platte",
+        "state": "NE",
+        "mile": 1521
+      },
+      {
+        "name": "Omaha",
+        "state": "NE",
+        "mile": 1802
+      },
+      {
+        "name": "Des Moines",
+        "state": "IA",
+        "mile": 1937
+      },
+      {
+        "name": "Iowa City",
+        "state": "IA",
+        "mile": 2051
+      },
+      {
+        "name": "Chicago",
+        "state": "IL",
+        "mile": 2274,
+        "river": "Chicago River"
+      },
+      {
+        "name": "South Bend",
+        "state": "IN",
+        "mile": 2368
+      },
+      {
+        "name": "Toledo",
+        "state": "OH",
+        "mile": 2521
+      },
+      {
+        "name": "Cleveland",
+        "state": "OH",
+        "mile": 2638,
+        "river": "Cuyahoga River"
+      },
+      {
+        "name": "Pittsburgh",
+        "state": "PA",
+        "mile": 2771
+      },
+      {
+        "name": "Cumberland",
+        "state": "MD",
+        "mile": 2877
+      },
+      {
+        "name": "Hagerstown",
+        "state": "MD",
+        "mile": 2945
+      },
+      {
+        "name": "Frederick",
+        "state": "MD",
+        "mile": 2973,
+        "river": "Potomac River"
+      },
+      {
+        "name": "D.C.",
+        "state": "DC",
+        "mile": 3020
+      }
+    ]
+  },
+  {
+    "id": "staffer",
+    "total_miles": 2956.3,
+    "stops": [
+      {
+        "name": "Sacramento",
+        "state": "CA",
+        "mile": 0
+      },
+      {
+        "name": "Reno",
+        "state": "NV",
+        "mile": 132,
+        "river": "Truckee River"
+      },
+      {
+        "name": "Salt Lake City",
+        "state": "UT",
+        "mile": 651,
+        "river": "Jordan River"
+      },
+      {
+        "name": "Cheyenne",
+        "state": "WY",
+        "mile": 1091
+      },
+      {
+        "name": "Denver",
+        "state": "CO",
+        "mile": 1193
+      },
+      {
+        "name": "North Platte",
+        "state": "NE",
+        "mile": 1458
+      },
+      {
+        "name": "Omaha",
+        "state": "NE",
+        "mile": 1739
+      },
+      {
+        "name": "Des Moines",
+        "state": "IA",
+        "mile": 1873
+      },
+      {
+        "name": "Iowa City",
+        "state": "IA",
+        "mile": 1988
+      },
+      {
+        "name": "Chicago",
+        "state": "IL",
+        "mile": 2210,
+        "river": "Chicago River"
+      },
+      {
+        "name": "South Bend",
+        "state": "IN",
+        "mile": 2305
+      },
+      {
+        "name": "Toledo",
+        "state": "OH",
+        "mile": 2458
+      },
+      {
+        "name": "Cleveland",
+        "state": "OH",
+        "mile": 2575,
+        "river": "Cuyahoga River"
+      },
+      {
+        "name": "Pittsburgh",
+        "state": "PA",
+        "mile": 2708
+      },
+      {
+        "name": "Cumberland",
+        "state": "MD",
+        "mile": 2814
+      },
+      {
+        "name": "Hagerstown",
+        "state": "MD",
+        "mile": 2882
+      },
+      {
+        "name": "Frederick",
+        "state": "MD",
+        "mile": 2910,
+        "river": "Potomac River"
+      },
+      {
+        "name": "D.C.",
+        "state": "DC",
+        "mile": 2956
+      }
+    ]
+  },
+  {
+    "id": "lobbyist",
+    "total_miles": 3036.8,
+    "stops": [
+      {
+        "name": "Los Angeles",
+        "state": "CA",
+        "mile": 0
+      },
+      {
+        "name": "Las Vegas",
+        "state": "NV",
+        "mile": 270,
+        "river": "Colorado River"
+      },
+      {
+        "name": "Flagstaff",
+        "state": "AZ",
+        "mile": 520,
+        "river": "Little Colorado River"
+      },
+      {
+        "name": "Albuquerque",
+        "state": "NM",
+        "mile": 843
+      },
+      {
+        "name": "Amarillo",
+        "state": "TX",
+        "mile": 1132
+      },
+      {
+        "name": "Oklahoma City",
+        "state": "OK",
+        "mile": 1389
+      },
+      {
+        "name": "Kansas City",
+        "state": "MO",
+        "mile": 1741
+      },
+      {
+        "name": "St. Louis",
+        "state": "MO",
+        "mile": 1992
+      },
+      {
+        "name": "Springfield, IL",
+        "state": "IL",
+        "mile": 2088
+      },
+      {
+        "name": "Chicago",
+        "state": "IL",
+        "mile": 2291,
+        "river": "Chicago River"
+      },
+      {
+        "name": "South Bend",
+        "state": "IN",
+        "mile": 2386
+      },
+      {
+        "name": "Toledo",
+        "state": "OH",
+        "mile": 2539
+      },
+      {
+        "name": "Cleveland",
+        "state": "OH",
+        "mile": 2655,
+        "river": "Cuyahoga River"
+      },
+      {
+        "name": "Pittsburgh",
+        "state": "PA",
+        "mile": 2789
+      },
+      {
+        "name": "Cumberland",
+        "state": "MD",
+        "mile": 2894
+      },
+      {
+        "name": "Hagerstown",
+        "state": "MD",
+        "mile": 2963
+      },
+      {
+        "name": "Frederick",
+        "state": "MD",
+        "mile": 2990,
+        "river": "Potomac River"
+      },
+      {
+        "name": "D.C.",
+        "state": "DC",
+        "mile": 3037
+      }
+    ]
+  }
+]
