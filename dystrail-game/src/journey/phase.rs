@@ -586,11 +586,15 @@ impl<'a> TravelPhase<'a> {
                 .process_encounter_flow(bundle_ref, breakdown_started)
         });
         if let Some(result) = encounter_result {
-            with_phase_guard(guard_bundle, RngPhase::TravelTick, || {
-                let pacing = default_pacing_config();
-                self.state.compute_travel_distance_today(pacing);
-                self.state.apply_encounter_partial_travel();
-            });
+            // On the Deluxe rules the day's miles come from the hours left once the
+            // scene is answered, so nothing is banked while the scene is on screen.
+            if self.state.mechanical_policy != MechanicalPolicyId::OtDeluxe90s {
+                with_phase_guard(guard_bundle, RngPhase::TravelTick, || {
+                    let pacing = default_pacing_config();
+                    self.state.compute_travel_distance_today(pacing);
+                    self.state.apply_encounter_partial_travel();
+                });
+            }
             return result;
         }
         if self.state.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {

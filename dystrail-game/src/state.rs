@@ -12,7 +12,6 @@ use std::sync::OnceLock;
 use crate::camp::CampState;
 #[cfg(debug_assertions)]
 use crate::constants::DEBUG_ENV_VAR;
-use crate::constants::SCENE_CHOICE_HOURS;
 use crate::constants::{
     AGGRESSIVE_STOP_CAP, AGGRESSIVE_STOP_WINDOW_DAYS, ALLY_ATTRITION_CHANCE,
     BEHIND_SCHEDULE_MILES_PER_DAY, BOSS_COMPOSE_FUNDS_COST, BOSS_COMPOSE_FUNDS_PANTS,
@@ -48,20 +47,21 @@ use crate::constants::{
     LOG_VEHICLE_EMERGENCY_LIMP, LOG_VEHICLE_FAILURE, LOG_VEHICLE_FIELD_REPAIR_GUARD,
     LOG_VEHICLE_REPAIR_EMERGENCY, LOG_VEHICLE_REPAIR_SPARE, MAX_ENCOUNTERS_PER_DAY,
     PROBABILITY_FLOOR, PROBABILITY_MAX, REST_TRAVEL_CREDIT_MILES, ROTATION_FORCE_INTERVAL,
-    SANITY_POINT_REWARD, STARVATION_BASE_HP_LOSS, STARVATION_GRACE_DAYS, STARVATION_MAX_STACK,
-    STARVATION_PANTS_GAIN, STARVATION_SANITY_LOSS, TRAVEL_CLASSIC_BASE_DISTANCE,
-    TRAVEL_CLASSIC_PENALTY_FLOOR, TRAVEL_CONFIG_MIN_MULTIPLIER, TRAVEL_HISTORY_WINDOW,
-    TRAVEL_PARTIAL_CLAMP_HIGH, TRAVEL_PARTIAL_CLAMP_LOW, TRAVEL_PARTIAL_MIN_DISTANCE,
-    TRAVEL_PARTIAL_RATIO, TRAVEL_PARTIAL_RECOVERY_RATIO, TRAVEL_RATIO_DEFAULT,
-    TRAVEL_V2_BASE_DISTANCE, TRAVEL_V2_PENALTY_FLOOR, VEHICLE_BASE_TOLERANCE_CLASSIC,
-    VEHICLE_BASE_TOLERANCE_DEEP, VEHICLE_BREAKDOWN_DAMAGE, VEHICLE_BREAKDOWN_PARTIAL_FACTOR,
-    VEHICLE_BREAKDOWN_WEAR, VEHICLE_BREAKDOWN_WEAR_CLASSIC, VEHICLE_CRITICAL_SPEED_FACTOR,
-    VEHICLE_CRITICAL_THRESHOLD, VEHICLE_DEEP_EMERGENCY_HEAL_AGGRESSIVE,
-    VEHICLE_DEEP_EMERGENCY_HEAL_BALANCED, VEHICLE_EMERGENCY_HEAL, VEHICLE_EXEC_MULTIPLIER_DECAY,
-    VEHICLE_EXEC_MULTIPLIER_FLOOR, VEHICLE_HEALTH_MAX, VEHICLE_JURY_RIG_HEAL,
-    VEHICLE_MALNUTRITION_MIN_FACTOR, VEHICLE_MALNUTRITION_PENALTY_PER_STACK,
-    VEHICLE_SPARE_GUARD_SCALE, WEATHER_COLD_SNAP_SPEED, WEATHER_DEFAULT_SPEED,
-    WEATHER_HEAT_WAVE_SPEED, WEATHER_PACE_MULTIPLIER_FLOOR, WEATHER_STORM_SMOKE_SPEED,
+    SANITY_POINT_REWARD, SCENE_CHOICE_HOURS, STARVATION_BASE_HP_LOSS, STARVATION_GRACE_DAYS,
+    STARVATION_MAX_STACK, STARVATION_PANTS_GAIN, STARVATION_SANITY_LOSS,
+    TRAVEL_CLASSIC_BASE_DISTANCE, TRAVEL_CLASSIC_PENALTY_FLOOR, TRAVEL_CONFIG_MIN_MULTIPLIER,
+    TRAVEL_HISTORY_WINDOW, TRAVEL_PARTIAL_CLAMP_HIGH, TRAVEL_PARTIAL_CLAMP_LOW,
+    TRAVEL_PARTIAL_MIN_DISTANCE, TRAVEL_PARTIAL_RATIO, TRAVEL_PARTIAL_RECOVERY_RATIO,
+    TRAVEL_RATIO_DEFAULT, TRAVEL_V2_BASE_DISTANCE, TRAVEL_V2_PENALTY_FLOOR,
+    VEHICLE_BASE_TOLERANCE_CLASSIC, VEHICLE_BASE_TOLERANCE_DEEP, VEHICLE_BREAKDOWN_DAMAGE,
+    VEHICLE_BREAKDOWN_PARTIAL_FACTOR, VEHICLE_BREAKDOWN_WEAR, VEHICLE_BREAKDOWN_WEAR_CLASSIC,
+    VEHICLE_CRITICAL_SPEED_FACTOR, VEHICLE_CRITICAL_THRESHOLD,
+    VEHICLE_DEEP_EMERGENCY_HEAL_AGGRESSIVE, VEHICLE_DEEP_EMERGENCY_HEAL_BALANCED,
+    VEHICLE_EMERGENCY_HEAL, VEHICLE_EXEC_MULTIPLIER_DECAY, VEHICLE_EXEC_MULTIPLIER_FLOOR,
+    VEHICLE_HEALTH_MAX, VEHICLE_JURY_RIG_HEAL, VEHICLE_MALNUTRITION_MIN_FACTOR,
+    VEHICLE_MALNUTRITION_PENALTY_PER_STACK, VEHICLE_SPARE_GUARD_SCALE, WEATHER_COLD_SNAP_SPEED,
+    WEATHER_DEFAULT_SPEED, WEATHER_HEAT_WAVE_SPEED, WEATHER_PACE_MULTIPLIER_FLOOR,
+    WEATHER_STORM_SMOKE_SPEED,
 };
 #[cfg(test)]
 use crate::constants::{ASSERT_MIN_AVG_MPD, FLOAT_EPSILON};
@@ -1025,6 +1025,33 @@ mod tests {
     }
 
     #[test]
+    fn two_scenes_in_a_day_take_two_hours_and_the_party_covers_no_more_than_the_rest() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        let end_cfg = endgame_cfg();
+        for _ in 0..2 {
+            let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
+                state.exec_effects.encounter_delta = 1.0;
+            });
+            assert_eq!(outcome.log_key, "log.encounter");
+            assert!(
+                state.ot_deluxe.miles_traveled.abs() < 0.01,
+                "no miles are covered while a scene waits for an answer"
+            );
+            state.apply_choice(0);
+        }
+        let outcome = tick_day_with_hook(&mut state, &end_cfg, |state| {
+            state.exec_effects.encounter_delta = -1.0;
+        });
+        assert_eq!(outcome.log_key, LOG_TRAVELED);
+        assert_eq!(state.day, 2);
+        let miles = state.ot_deluxe.miles_traveled;
+        assert!(
+            (miles - 15.0).abs() < 0.01,
+            "six of eight hours is 15 miles, got {miles}"
+        );
+    }
+
+    #[test]
     fn a_longer_travel_day_loses_a_smaller_share_to_a_scene() {
         let mut state = deluxe_party_on_the_plains(OtDeluxePace::Grueling);
         let with_scene = miles_on_a_day_with_a_scene(&mut state);
@@ -1069,9 +1096,15 @@ mod tests {
             .expect("travel state")
             .remove("hours_spent_today");
         assert!(removed.is_some());
-        let loaded: GameState = serde_json::from_value(saved).expect("load");
+        let mut loaded: GameState = serde_json::from_value(saved).expect("load");
+        loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(4242)));
+        loaded.data = state.data.clone();
         assert_eq!(loaded.ot_deluxe.travel.hours_spent_today, 0);
-        assert!((loaded.otdeluxe_travel_share_today() - 1.0).abs() < f32::EPSILON);
+        let miles = miles_on_a_quiet_day(&mut loaded);
+        assert!(
+            (miles - 20.0).abs() < 0.01,
+            "a full steady day is 20 miles, got {miles}"
+        );
     }
 
     #[test]
