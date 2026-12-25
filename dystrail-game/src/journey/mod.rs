@@ -20,6 +20,7 @@ pub mod daily;
 pub mod event;
 pub mod kernel;
 pub(crate) mod phase;
+pub mod rng_save;
 pub mod session;
 pub use daily::DailyTickOutcome;
 pub use event::{
@@ -1836,7 +1837,7 @@ impl Drop for RngPhaseGuard<'_> {
 }
 
 /// Deterministic bundle of RNG streams segregated by simulation domain.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RngBundle {
     weather: RefCell<CountingRng<SmallRng>>,
     health: RefCell<CountingRng<SmallRng>>,
@@ -1848,6 +1849,7 @@ pub struct RngBundle {
     boss: RefCell<CountingRng<SmallRng>>,
     trade: RefCell<CountingRng<SmallRng>>,
     hunt: RefCell<CountingRng<SmallRng>>,
+    #[serde(skip)]
     phase_guard_state: RefCell<RngPhaseGuardState>,
 }
 
@@ -2001,6 +2003,9 @@ impl RngBundle {
 pub struct CountingRng<R> {
     rng: R,
     draws: u64,
+    seed: u64,
+    values_32: u64,
+    values_64: u64,
 }
 
 impl CountingRng<SmallRng> {
@@ -2008,6 +2013,9 @@ impl CountingRng<SmallRng> {
         Self {
             rng: SmallRng::seed_from_u64(seed),
             draws: 0,
+            seed,
+            values_32: 0,
+            values_64: 0,
         }
     }
 }
@@ -2023,22 +2031,30 @@ impl<R: rand::RngCore> CountingRng<R> {
 impl<R: rand::RngCore> rand::RngCore for CountingRng<R> {
     fn next_u32(&mut self) -> u32 {
         self.draws = self.draws.saturating_add(1);
+        self.values_32 = self.values_32.saturating_add(1);
         self.rng.next_u32()
     }
 
     fn next_u64(&mut self) -> u64 {
         self.draws = self.draws.saturating_add(1);
+        self.values_64 = self.values_64.saturating_add(1);
         self.rng.next_u64()
     }
 
+    // Bytes are built from 64-bit values so that every move of the stream is counted
+    // as a 32-bit or a 64-bit value, which is what a save records.
     fn fill_bytes(&mut self, dest: &mut [u8]) {
         self.draws = self.draws.saturating_add(1);
-        self.rng.fill_bytes(dest);
+        for chunk in dest.chunks_mut(8) {
+            self.values_64 = self.values_64.saturating_add(1);
+            let value = self.rng.next_u64().to_le_bytes();
+            chunk.copy_from_slice(&value[..chunk.len()]);
+        }
     }
 
     fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand::Error> {
-        self.draws = self.draws.saturating_add(1);
-        self.rng.try_fill_bytes(dest)
+        self.fill_bytes(dest);
+        Ok(())
     }
 }
 

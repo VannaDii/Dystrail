@@ -652,6 +652,147 @@ mod tests {
         session.into_state()
     }
 
+    fn real_scenes() -> EncounterData {
+        EncounterData::from_json(include_str!(
+            "../../../dystrail-web/static/assets/data/game.json"
+        ))
+        .expect("scene data")
+    }
+
+    fn real_run(mechanics: MechanicalPolicyId, mode: GameMode, seed: u64) -> SimulationSession {
+        SimulationSession::new(
+            SimulationConfig::new(mode, GameplayStrategy::Balanced, seed)
+                .with_max_days(400)
+                .with_mechanics(mechanics),
+            real_scenes(),
+            CampConfig::default(),
+            &EndgameTravelCfg::default_config(),
+            BossConfig::default(),
+        )
+    }
+
+    /// Save the game to text, load it and carry on, as Export then Import does.
+    fn save_and_reload(run: &mut SimulationSession) {
+        let saved = serde_json::to_string(run.state()).expect("save");
+        let loaded: GameState = serde_json::from_str(&saved).expect("load");
+        let state = loaded.rehydrate(real_scenes()).expect("same save version");
+        run.session = JourneySession::from_state(
+            state,
+            strategy_id_for(GameplayStrategy::Balanced),
+            &run.endgame_config,
+        );
+        // As `SimulationSession::new` does for the old rules.
+        if run.state().mechanical_policy == MechanicalPolicyId::DystrailLegacy {
+            run.session.state_mut().trail_distance = run.boss_config.distance_required;
+        }
+    }
+
+    #[test]
+    fn a_game_saved_and_reloaded_at_any_point_matches_one_played_without_stopping() {
+        for (mechanics, mode, seed) in [
+            (MechanicalPolicyId::OtDeluxe90s, GameMode::Classic, 11_u64),
+            (MechanicalPolicyId::OtDeluxe90s, GameMode::Deep, 12),
+            (MechanicalPolicyId::DystrailLegacy, GameMode::Classic, 13),
+            (MechanicalPolicyId::DystrailLegacy, GameMode::Deep, 14),
+        ] {
+            let mut unbroken = real_run(mechanics, mode, seed);
+            let mut reloaded = real_run(mechanics, mode, seed);
+            let mut unbroken_player = GameplayStrategy::Balanced.create_policy(seed);
+            let mut reloaded_player = GameplayStrategy::Balanced.create_policy(seed);
+            let (mut steps, mut scenes_on_screen, mut prompts_on_screen) = (0, 0, 0);
+
+            for step in 1..=800 {
+                let state = reloaded.state();
+                scenes_on_screen += u32::from(state.current_encounter.is_some());
+                prompts_on_screen += u32::from(
+                    state.pending_crossing.is_some()
+                        || state.ot_deluxe.crossing.choice_pending
+                        || state.ot_deluxe.route.pending_prompt.is_some()
+                        || state.ot_deluxe.store.pending_node.is_some(),
+                );
+                save_and_reload(&mut reloaded);
+
+                let ended = unbroken.advance(unbroken_player.as_mut()).game_ended;
+                reloaded.advance(reloaded_player.as_mut());
+
+                let after_reload = serde_json::to_value(reloaded.state()).expect("reloaded");
+                let without_stopping = serde_json::to_value(unbroken.state()).expect("unbroken");
+                let differing: Vec<&String> = without_stopping
+                    .as_object()
+                    .expect("save is an object")
+                    .iter()
+                    .filter(|(field, value)| after_reload.get(field.as_str()) != Some(*value))
+                    .map(|(field, _)| field)
+                    .collect();
+                assert!(
+                    differing.is_empty(),
+                    "{mechanics:?} {mode:?}: after step {step} the reloaded game differs in {differing:?}"
+                );
+                steps = step;
+                if ended {
+                    break;
+                }
+            }
+
+            assert!(steps > 15, "{mechanics:?} {mode:?}: only {steps} steps");
+            assert!(
+                scenes_on_screen > 3,
+                "{mechanics:?} {mode:?}: saved with a scene on screen"
+            );
+            if mechanics == MechanicalPolicyId::OtDeluxe90s {
+                assert!(
+                    prompts_on_screen > 5,
+                    "saved with a store, river or route choice on screen"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_save_from_before_streams_were_saved_still_loads_and_plays() {
+        let mut run = real_run(MechanicalPolicyId::OtDeluxe90s, GameMode::Classic, 21);
+        let mut player = GameplayStrategy::Balanced.create_policy(21);
+        for _ in 0..10 {
+            run.advance(player.as_mut());
+        }
+        let mut old_save = serde_json::to_value(run.state()).expect("save");
+        let fields = old_save.as_object_mut().expect("save is an object");
+        for added in [
+            "rng_bundle",
+            "rotation_backlog",
+            "current_day_record",
+            "current_day_kind",
+            "current_day_reason_tags",
+            "current_day_miles",
+            "weather_effects",
+        ] {
+            assert!(fields.remove(added).is_some(), "{added} is saved today");
+        }
+
+        let loaded: GameState = serde_json::from_value(old_save).expect("an old save loads");
+        let state = loaded.rehydrate(real_scenes()).expect("same save version");
+        assert!(state.rng_bundle.is_some());
+        run.session = JourneySession::from_state(
+            state,
+            strategy_id_for(GameplayStrategy::Balanced),
+            &run.endgame_config,
+        );
+        let day = run.state().ot_deluxe.day;
+        for _ in 0..10 {
+            run.advance(player.as_mut());
+        }
+        assert!(run.state().ot_deluxe.day > day);
+    }
+
+    #[test]
+    fn a_save_claiming_an_impossible_number_of_draws_is_refused() {
+        let run = real_run(MechanicalPolicyId::OtDeluxe90s, GameMode::Classic, 31);
+        let mut save = serde_json::to_value(run.state()).expect("save");
+        save["rng_bundle"]["weather"]["values_64"] = serde_json::json!(u64::MAX);
+
+        assert!(serde_json::from_value::<GameState>(save).is_err());
+    }
+
     #[test]
     fn a_whole_deluxe_run_keeps_its_randomness_and_has_no_van_breakdowns() {
         for seed in 1..=5_u64 {

@@ -7501,7 +7501,7 @@ pub struct GameState {
     /// Weather state and history for streak tracking
     #[serde(default)]
     pub weather_state: WeatherState,
-    #[serde(skip)]
+    #[serde(default)]
     pub weather_effects: WeatherEffects,
     /// Camp state and cooldowns
     #[serde(default)]
@@ -7516,9 +7516,9 @@ pub struct GameState {
     pub recent_travel_days: VecDeque<TravelDayKind>,
     #[serde(default)]
     pub day_reason_history: Vec<String>,
-    #[serde(skip)]
+    #[serde(default)]
     pub rotation_backlog: VecDeque<String>,
-    #[serde(skip)]
+    #[serde(default, with = "crate::journey::rng_save")]
     pub rng_bundle: Option<Rc<RngBundle>>,
     #[serde(skip)]
     pub data: Option<EncounterData>,
@@ -7526,15 +7526,15 @@ pub struct GameState {
     pub last_damage: Option<DamageCause>,
     #[serde(skip)]
     pub decision_traces_today: Vec<EventDecisionTrace>,
-    #[serde(skip)]
+    #[serde(default)]
     pub events_today: Vec<Event>,
-    #[serde(skip)]
+    #[serde(default)]
     pub current_day_record: Option<DayRecord>,
-    #[serde(skip)]
+    #[serde(default)]
     pub current_day_kind: Option<TravelDayKind>,
-    #[serde(skip)]
+    #[serde(default)]
     pub current_day_reason_tags: Vec<String>,
-    #[serde(skip)]
+    #[serde(default)]
     pub current_day_miles: f32,
     #[serde(skip)]
     pub last_breakdown_part: Option<Part>,
@@ -10452,18 +10452,13 @@ impl GameState {
         self.journey_travel.sanitize();
         self.journey_crossing.sanitize();
         self.recompute_day_counters();
-        self.events_today.clear();
         self.decision_traces_today.clear();
-        self.exec_effects = ExecOrderEffects::default();
-        self.weather_effects = WeatherEffects::default();
         self.pending_crossing_choice = None;
         self.pending_route_choice = None;
         self.ot_deluxe.crossing.chosen_method = None;
         if self.rng_bundle.is_none() {
             self.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(self.seed)));
         }
-        self.day_state.lifecycle.log_cursor = u32::try_from(self.logs.len()).unwrap_or(u32::MAX);
-        self.day_state.lifecycle.event_seq = 0;
         Ok(self)
     }
 
