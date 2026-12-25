@@ -3560,6 +3560,55 @@ mod tests {
         assert_eq!(state.camp.forage_request, None);
     }
 
+    /// Play a Deluxe party through the calendar and count each kind of weather by season.
+    fn weather_days_by_season(days: u32) -> HashMap<(Season, Weather), u32> {
+        let end_cfg = endgame_cfg();
+        let mut state = deluxe_party_on_the_open_trail(21);
+        let mut seen = HashMap::new();
+        let mut snow_days_in_summer = 0;
+        for _ in 0..days {
+            // Keep the party fed, well and in place: only the calendar matters here.
+            state.ot_deluxe.inventory.food_lbs = 2_000;
+            state.ot_deluxe.health_general = 0;
+            state.ot_deluxe.miles_traveled = 310.0;
+            state.miles_traveled_actual = 310.0;
+            state.intent.pending = DayIntent::Rest;
+            state.intent.rest_days_remaining = 1;
+            tick_day(&mut state, &end_cfg);
+            assert!(state.ending.is_none(), "{:?}", state.ending);
+            let season = state.ot_deluxe.season;
+            *seen.entry((season, state.weather_state.today)).or_insert(0) += 1;
+            if season == Season::Summer && state.ot_deluxe.weather.snow_depth > 0.0 {
+                snow_days_in_summer += 1;
+            }
+        }
+        assert_eq!(snow_days_in_summer, 0, "no snow lies in summer");
+        seen
+    }
+
+    #[test]
+    fn deluxe_weather_follows_the_calendar_through_the_seasons() {
+        // From March 1: spring to the end of May, then summer.
+        let seen = weather_days_by_season(180);
+        let count = |season, weather| seen.get(&(season, weather)).copied().unwrap_or(0);
+
+        let summer_days: u32 = seen
+            .iter()
+            .filter(|((season, _), _)| *season == Season::Summer)
+            .map(|(_, days)| *days)
+            .sum();
+        assert!(summer_days >= 80, "summer was reached: {seen:?}");
+        // Summer swaps a fifth of its days for heat waves; spring never does.
+        assert!(
+            count(Season::Summer, Weather::HeatWave) * 6 > summer_days,
+            "{seen:?}"
+        );
+        assert!(
+            count(Season::Summer, Weather::HeatWave) > 2 * count(Season::Spring, Weather::HeatWave),
+            "{seen:?}"
+        );
+    }
+
     #[test]
     fn a_stopped_wagon_fits_the_part_when_a_store_sells_it() {
         use crate::otdeluxe_store::OtDeluxeStoreItem;

@@ -86,6 +86,14 @@ const fn base_temperature_f(season: Season) -> i16 {
     }
 }
 
+/// The season the weather follows: the calendar's on the Deluxe rules.
+const fn weather_season(gs: &GameState) -> Season {
+    match gs.mechanical_policy {
+        crate::MechanicalPolicyId::OtDeluxe90s => gs.ot_deluxe.season,
+        crate::MechanicalPolicyId::DystrailLegacy => gs.season,
+    }
+}
+
 const fn weather_temperature_delta_f(weather: Weather) -> i16 {
     match weather {
         Weather::Clear => 0,
@@ -328,7 +336,7 @@ impl WeatherModel for DystrailRegionalWeather {
     }
 
     fn sample_from_weather(&self, gs: &GameState, weather: Weather) -> WeatherSample {
-        let base_temp = base_temperature_f(gs.season);
+        let base_temp = base_temperature_f(weather_season(gs));
         let delta = weather_temperature_delta_f(weather);
         let temp_f = base_temp.saturating_add(delta);
         let (rain, snow) = self
@@ -363,7 +371,7 @@ impl WeatherModel for OtDeluxeStationsWeather {
     ) -> Result<WeatherSample, String> {
         Ok(WeatherSample {
             weather: Weather::Clear,
-            temperature_f: base_temperature_f(gs.season),
+            temperature_f: base_temperature_f(weather_season(gs)),
             precip_in: 0.0,
         })
     }
@@ -382,7 +390,7 @@ impl WeatherModel for OtDeluxeStationsWeather {
     fn sample_from_weather(&self, gs: &GameState, _weather: Weather) -> WeatherSample {
         WeatherSample {
             weather: Weather::Clear,
-            temperature_f: base_temperature_f(gs.season),
+            temperature_f: base_temperature_f(weather_season(gs)),
             precip_in: 0.0,
         }
     }
@@ -630,7 +638,7 @@ fn select_weather_with_rng<R: Rng>(
         }
     }
 
-    let mut final_weather = seasonal_override(gs.season, candidate, rng);
+    let mut final_weather = seasonal_override(weather_season(gs), candidate, rng);
 
     if gs.weather_state.neutral_buffer > 0 {
         final_weather = pick_neutral_weather(region_weights, rng);
