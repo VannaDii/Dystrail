@@ -1108,6 +1108,64 @@ mod tests {
     }
 
     #[test]
+    fn a_deluxe_day_without_a_random_event_keeps_the_random_streams() {
+        let end_cfg = endgame_cfg();
+        let random_events = |state: &GameState| {
+            state
+                .logs
+                .iter()
+                .filter(|log| log.starts_with("log.otdeluxe.random_event."))
+                .count()
+        };
+        let mut quiet_days = 0;
+        let mut events_after_a_quiet_day = 0;
+
+        for seed in 1..=5 {
+            let mut state = GameState::default();
+            state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(seed)));
+            state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+            state.clear_otdeluxe_store_pending();
+            state.ot_deluxe.oxen.healthy = 6;
+            state.ot_deluxe.inventory.food_lbs = 2_000;
+            state.ot_deluxe.inventory.clothes_sets = 10;
+            state.ot_deluxe.inventory.spares_wheels = 9;
+            state.ot_deluxe.inventory.spares_axles = 9;
+            state.ot_deluxe.inventory.spares_tongues = 9;
+            // Mile 310 is just past the third stop, with 244 open miles before the next one.
+            state.miles_traveled_actual = 310.0;
+            state.ot_deluxe.miles_traveled = 310.0;
+            state.ot_deluxe.route.current_node_index = 3;
+            state.ot_deluxe.store.last_node = Some(3);
+            state.crossings_completed = 2;
+
+            let mut had_a_quiet_day = false;
+            for _ in 0..10 {
+                let before = random_events(&state);
+                tick_day(&mut state, &end_cfg);
+                let happened = random_events(&state) - before;
+                if had_a_quiet_day {
+                    events_after_a_quiet_day += happened;
+                }
+                if happened == 0 {
+                    had_a_quiet_day = true;
+                    quiet_days += 1;
+                }
+                assert!(
+                    state.rng_bundle.is_some(),
+                    "seed {seed}: the random streams are still attached after day {}",
+                    state.day
+                );
+            }
+        }
+
+        assert!(quiet_days > 0, "some days pass with no random event");
+        assert!(
+            events_after_a_quiet_day > 0,
+            "random events keep happening after a quiet day"
+        );
+    }
+
+    #[test]
     fn breakdown_consumes_spare_and_clears_block() {
         let mut state = GameState {
             inventory: Inventory {
@@ -10470,14 +10528,17 @@ impl GameState {
         let bundle = self.rng_bundle.take()?;
         let result = {
             let mut rng = bundle.events();
-            let pick = otdeluxe_random_events::pick_random_event_with_trace(
+            // No `?` in this block: an early return here would drop the random streams
+            // before they are handed back to the state below.
+            otdeluxe_random_events::pick_random_event_with_trace(
                 otdeluxe_random_events::catalog(),
                 &ctx,
                 &mut *rng,
-            )?;
-            let (log_key, severity, payload) =
-                self.apply_otdeluxe_random_event_selection(&pick.selection, &mut *rng)?;
-            Some((pick, log_key, severity, payload))
+            )
+            .and_then(|pick| {
+                self.apply_otdeluxe_random_event_selection(&pick.selection, &mut *rng)
+                    .map(|(log_key, severity, payload)| (pick, log_key, severity, payload))
+            })
         };
         self.rng_bundle = Some(bundle);
         let (pick, log_key, severity, payload) = result?;
