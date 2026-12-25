@@ -9,6 +9,8 @@ use dystrail_game::{
     otdeluxe_crossing_options,
 };
 
+use dystrail_game::state::DayIntent;
+
 use dystrail_game::otdeluxe_store::{
     OtDeluxeStoreItem, OtDeluxeStoreLineItem, price_cents_at_node,
 };
@@ -158,6 +160,12 @@ impl SimulationSession {
         }
 
         self.queue_boss_rest();
+        if self.session.state().otdeluxe_wagon_needs_part() {
+            // A stopped wagon can only get its part by trading, a day at a time.
+            self.session.state_mut().intent.pending = DayIntent::Trade;
+            let outcome = self.session.tick_day();
+            return self.finalize_outcome(outcome, None);
+        }
         if let Some(outcome) = self.try_forage_day() {
             return outcome;
         }
@@ -797,7 +805,7 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_deluxe_run_keeps_its_randomness_and_has_no_van_breakdowns() {
+    fn a_whole_deluxe_run_keeps_its_randomness_and_has_no_old_van_breakdowns() {
         for seed in 1..=5_u64 {
             let state = play_deluxe_run(GameplayStrategy::Balanced, seed);
             let streams = state
@@ -819,7 +827,6 @@ mod tests {
                 0,
                 "seed {seed}: the old van breakdown roll ran on the Deluxe rules"
             );
-            assert!(state.breakdown.is_none(), "seed {seed}");
             assert!(
                 !state
                     .day_records
@@ -828,6 +835,58 @@ mod tests {
                 "seed {seed}: a day was lost to a van repair"
             );
         }
+    }
+
+    #[test]
+    fn a_wagon_stopped_for_a_part_stays_put_and_trades_until_the_part_arrives() {
+        let (mut stopped_days, mut recoveries) = (0_u32, 0_u32);
+        for seed in 1..=40_u64 {
+            let mut run = real_run(MechanicalPolicyId::OtDeluxe90s, GameMode::Classic, seed);
+            let mut player = GameplayStrategy::Balanced.create_policy(seed);
+            for _ in 0..800 {
+                let stopped = run.state().otdeluxe_wagon_needs_part();
+                let miles = run.state().ot_deluxe.miles_traveled;
+                let trades = trade_days(run.state());
+                let day = run.state().day;
+                let ended = run.advance(player.as_mut()).game_ended;
+                if stopped {
+                    stopped_days += 1;
+                    let state = run.state();
+                    assert!(
+                        (state.ot_deluxe.miles_traveled - miles).abs() < f32::EPSILON,
+                        "seed {seed}: the wagon moved on day {} with a broken part",
+                        state.day
+                    );
+                    // A step that passes no day answered a store or a prompt.
+                    assert_eq!(
+                        trade_days(state) - trades,
+                        usize::try_from(state.day - day).expect("days go forward"),
+                        "seed {seed}: a stopped day was not spent trading"
+                    );
+                } else if run.state().ot_deluxe.miles_traveled > miles
+                    && run
+                        .state()
+                        .logs
+                        .iter()
+                        .any(|log| log == "log.breakdown-repaired")
+                {
+                    recoveries += 1;
+                }
+                if ended {
+                    break;
+                }
+            }
+        }
+        assert!(stopped_days > 0, "no run was ever stopped for a part");
+        assert!(recoveries > 0, "no stopped wagon ever moved again");
+    }
+
+    fn trade_days(state: &GameState) -> usize {
+        state
+            .day_records
+            .iter()
+            .filter(|day| day.tags.iter().any(|tag| tag.0 == "intent_trade"))
+            .count()
     }
 
     #[test]

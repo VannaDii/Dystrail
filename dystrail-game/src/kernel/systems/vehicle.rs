@@ -11,6 +11,17 @@ pub(crate) enum OtDeluxeSparePart {
     Tongue,
 }
 
+impl OtDeluxeSparePart {
+    #[must_use]
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Wheel => "wheel",
+            Self::Axle => "axle",
+            Self::Tongue => "tongue",
+        }
+    }
+}
+
 #[must_use]
 pub(crate) const fn otdeluxe_spare_for_breakdown(part: Part) -> OtDeluxeSparePart {
     match part {

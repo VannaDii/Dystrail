@@ -59,9 +59,9 @@ use crate::constants::{
     VEHICLE_DEEP_EMERGENCY_HEAL_AGGRESSIVE, VEHICLE_DEEP_EMERGENCY_HEAL_BALANCED,
     VEHICLE_EMERGENCY_HEAL, VEHICLE_EXEC_MULTIPLIER_DECAY, VEHICLE_EXEC_MULTIPLIER_FLOOR,
     VEHICLE_HEALTH_MAX, VEHICLE_JURY_RIG_HEAL, VEHICLE_MALNUTRITION_MIN_FACTOR,
-    VEHICLE_MALNUTRITION_PENALTY_PER_STACK, VEHICLE_SPARE_GUARD_SCALE, WEATHER_COLD_SNAP_SPEED,
-    WEATHER_DEFAULT_SPEED, WEATHER_HEAT_WAVE_SPEED, WEATHER_PACE_MULTIPLIER_FLOOR,
-    WEATHER_STORM_SMOKE_SPEED,
+    VEHICLE_MALNUTRITION_PENALTY_PER_STACK, VEHICLE_SPARE_GUARD_SCALE, WAGON_REPAIR_HOURS,
+    WEATHER_COLD_SNAP_SPEED, WEATHER_DEFAULT_SPEED, WEATHER_HEAT_WAVE_SPEED,
+    WEATHER_PACE_MULTIPLIER_FLOOR, WEATHER_STORM_SMOKE_SPEED,
 };
 #[cfg(test)]
 use crate::constants::{ASSERT_MIN_AVG_MPD, FLOAT_EPSILON};
@@ -114,12 +114,10 @@ use crate::kernel::systems::supplies::{
 };
 use crate::kernel::systems::travel::otdeluxe_snow_speed_mult;
 #[cfg(test)]
+use crate::kernel::systems::vehicle::otdeluxe_mobility_failure_mult;
 use crate::kernel::systems::vehicle::{
-    OtDeluxeSparePart, otdeluxe_mobility_failure_mult, otdeluxe_spare_for_breakdown,
-};
-use crate::kernel::systems::vehicle::{
-    consume_otdeluxe_spare_for_breakdown, sanitize_breakdown_max_chance,
-    select_breakdown_part_with_trace,
+    OtDeluxeSparePart, consume_otdeluxe_spare_for_breakdown, otdeluxe_spare_for_breakdown,
+    sanitize_breakdown_max_chance, select_breakdown_part_with_trace,
 };
 use crate::mechanics::otdeluxe90s::{
     OtDeluxe90sPolicy, OtDeluxeHealthPolicy, OtDeluxeNavigationPolicy, OtDeluxeOccupation,
@@ -3048,33 +3046,198 @@ mod tests {
         assert_eq!(state.ot_deluxe.oxen.sick, 1);
     }
 
-    #[test]
-    fn otdeluxe_random_event_applies_wagon_part_break_without_spares() {
-        let mut state = GameState {
-            mechanical_policy: MechanicalPolicyId::OtDeluxe90s,
-            ..GameState::default()
-        };
-        state.ot_deluxe.inventory.spares_wheels = 0;
-        state.ot_deluxe.inventory.spares_axles = 0;
-        state.ot_deluxe.inventory.spares_tongues = 0;
-        state.ot_deluxe.inventory.food_lbs = 50;
-        state.ot_deluxe.inventory.clothes_sets = 2;
+    fn deluxe_party_on_the_open_trail(seed: u64) -> GameState {
+        let mut state = GameState::default();
+        state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(seed)));
+        state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
+        state.clear_otdeluxe_store_pending();
+        state.ot_deluxe.oxen.healthy = 6;
+        state.ot_deluxe.inventory.food_lbs = 2_000;
+        state.ot_deluxe.inventory.clothes_sets = 10;
+        // Mile 310 is just past the third stop, with 244 open miles before the next one.
+        state.miles_traveled_actual = 310.0;
+        state.ot_deluxe.miles_traveled = 310.0;
+        state.ot_deluxe.route.current_node_index = 3;
+        state.ot_deluxe.store.last_node = Some(3);
+        state.crossings_completed = 2;
+        state
+    }
 
+    fn break_a_wagon_part(state: &mut GameState, variant: &str) -> serde_json::Value {
         let selection = OtDeluxeRandomEventSelection {
             event_id: String::from("wagon_part_break"),
-            variant_id: Some(String::from("unrepairable")),
+            variant_id: Some(String::from(variant)),
             chance_roll: 0.0,
             chance_threshold: 1.0,
         };
         let mut rng = SmallRng::seed_from_u64(53);
-        let (_log_key, severity, payload) = state
+        let (_log_key, _severity, payload) = state
             .apply_otdeluxe_random_event_selection(&selection, &mut rng)
-            .expect("expected outcome");
+            .expect("the part break applies");
+        payload
+    }
 
-        assert!(matches!(severity, EventSeverity::Critical));
-        assert!(state.ot_deluxe.inventory.food_lbs < 50);
-        assert!(state.ot_deluxe.inventory.clothes_sets < 2);
-        assert!(payload.get("spare_lost").is_some());
+    const fn spares(state: &GameState) -> [u8; 3] {
+        let inventory = &state.ot_deluxe.inventory;
+        [
+            inventory.spares_wheels,
+            inventory.spares_axles,
+            inventory.spares_tongues,
+        ]
+    }
+
+    #[test]
+    fn a_wagon_part_the_crew_can_repair_costs_an_hour_and_nothing_else() {
+        let mut state = deluxe_party_on_the_open_trail(1);
+        state.ot_deluxe.inventory.spares_wheels = 1;
+        state.ot_deluxe.inventory.spares_axles = 1;
+        state.ot_deluxe.inventory.spares_tongues = 1;
+        // A steady day is eight hours; sixteen miles were worked out before the break.
+        state.distance_today = 16.0;
+        let food = state.ot_deluxe.inventory.food_lbs;
+
+        let payload = break_a_wagon_part(&mut state, "repairable");
+
+        assert_eq!(payload["outcome"], "repaired");
+        assert_eq!(spares(&state), [1, 1, 1]);
+        assert_eq!(state.ot_deluxe.inventory.food_lbs, food);
+        assert!(state.breakdown.is_none());
+        assert_eq!(
+            state.ot_deluxe.travel.wagon_state,
+            OtDeluxeWagonState::Moving
+        );
+        assert_eq!(state.ot_deluxe.travel.hours_spent_today, 1);
+        assert!((state.distance_today - 14.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_wagon_part_that_cannot_be_repaired_takes_the_spare_of_that_part_and_an_hour() {
+        for variant in ["replaceable", "unrepairable"] {
+            let mut state = deluxe_party_on_the_open_trail(1);
+            state.ot_deluxe.inventory.spares_wheels = 1;
+            state.ot_deluxe.inventory.spares_axles = 1;
+            state.ot_deluxe.inventory.spares_tongues = 1;
+            state.distance_today = 16.0;
+            let food = state.ot_deluxe.inventory.food_lbs;
+
+            let payload = break_a_wagon_part(&mut state, variant);
+
+            let expected = match payload["part"].as_str() {
+                Some("wheel") => [0, 1, 1],
+                Some("axle") => [1, 0, 1],
+                Some("tongue") => [1, 1, 0],
+                other => panic!("unknown part {other:?}"),
+            };
+            assert_eq!(payload["outcome"], "replaced", "{variant}");
+            assert_eq!(spares(&state), expected, "{variant}");
+            assert_eq!(state.ot_deluxe.inventory.food_lbs, food);
+            assert!(state.breakdown.is_none());
+            assert_eq!(
+                state.ot_deluxe.travel.wagon_state,
+                OtDeluxeWagonState::Moving
+            );
+            assert_eq!(state.ot_deluxe.travel.hours_spent_today, 1);
+            assert!((state.distance_today - 14.0).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_broken_wagon_part_with_no_spare_stops_the_wagon_until_that_part_is_on_board() {
+        let end_cfg = endgame_cfg();
+        let mut state = deluxe_party_on_the_open_trail(3);
+        let food = state.ot_deluxe.inventory.food_lbs;
+        let clothes = state.ot_deluxe.inventory.clothes_sets;
+
+        let payload = break_a_wagon_part(&mut state, "unrepairable");
+
+        assert_eq!(payload["outcome"], "stranded");
+        assert_eq!(
+            state.ot_deluxe.travel.wagon_state,
+            OtDeluxeWagonState::Blocked
+        );
+        assert_eq!(state.ot_deluxe.inventory.food_lbs, food, "no food is taken");
+        assert_eq!(state.ot_deluxe.inventory.clothes_sets, clothes);
+        let broken = state.breakdown.clone().expect("the break is recorded").part;
+
+        let miles = state.miles_traveled_actual;
+        let day = state.day;
+        for _ in 0..3 {
+            tick_day(&mut state, &end_cfg);
+        }
+        assert_eq!(state.day, day + 3, "the days still pass");
+        assert!((state.miles_traveled_actual - miles).abs() < f32::EPSILON);
+        assert_eq!(
+            state.ot_deluxe.travel.wagon_state,
+            OtDeluxeWagonState::Blocked
+        );
+
+        // A spare of another part does not help.
+        let set_spare = |state: &mut GameState, part: OtDeluxeSparePart| {
+            let inventory = &mut state.ot_deluxe.inventory;
+            match part {
+                OtDeluxeSparePart::Wheel => inventory.spares_wheels = 1,
+                OtDeluxeSparePart::Axle => inventory.spares_axles = 1,
+                OtDeluxeSparePart::Tongue => inventory.spares_tongues = 1,
+            }
+        };
+        let right = otdeluxe_spare_for_breakdown(broken);
+        let wrong = match right {
+            OtDeluxeSparePart::Wheel => OtDeluxeSparePart::Axle,
+            OtDeluxeSparePart::Axle => OtDeluxeSparePart::Tongue,
+            OtDeluxeSparePart::Tongue => OtDeluxeSparePart::Wheel,
+        };
+        set_spare(&mut state, wrong);
+        tick_day(&mut state, &end_cfg);
+        assert!((state.miles_traveled_actual - miles).abs() < f32::EPSILON);
+        assert!(state.breakdown.is_some());
+
+        set_spare(&mut state, right);
+        let spares_before: u8 = spares(&state).iter().sum();
+        tick_day(&mut state, &end_cfg);
+        assert!(state.breakdown.is_none());
+        assert_eq!(spares(&state).iter().sum::<u8>(), spares_before - 1);
+        assert_eq!(
+            state.ot_deluxe.travel.hours_spent_today, 1,
+            "fitting it took an hour"
+        );
+        for _ in 0..3 {
+            tick_day(&mut state, &end_cfg);
+        }
+        assert!(
+            state.miles_traveled_actual > miles,
+            "the wagon moves again once the part is fitted"
+        );
+    }
+
+    #[test]
+    fn a_stopped_wagon_fits_the_part_on_the_day_a_trade_brings_it() {
+        let end_cfg = endgame_cfg();
+        let mut fitted = 0;
+        for seed in 1..=6 {
+            let mut state = deluxe_party_on_the_open_trail(seed);
+            break_a_wagon_part(&mut state, "unrepairable");
+            let miles = state.miles_traveled_actual;
+            for _ in 0..60 {
+                state.intent.pending = DayIntent::Trade;
+                tick_day(&mut state, &end_cfg);
+                assert_eq!(
+                    state.breakdown.is_some(),
+                    state.otdeluxe_wagon_needs_part(),
+                    "seed {seed}: the part is on board but was not fitted"
+                );
+                assert!((state.miles_traveled_actual - miles).abs() < f32::EPSILON);
+                if state.breakdown.is_none() {
+                    assert_eq!(
+                        state.ot_deluxe.travel.wagon_state,
+                        OtDeluxeWagonState::Moving
+                    );
+                    assert!(!state.day_state.travel.travel_blocked);
+                    fitted += 1;
+                    break;
+                }
+            }
+        }
+        assert!(fitted > 0, "no trade ever brought the part");
     }
 
     #[test]
@@ -4572,32 +4735,6 @@ mod tests {
         state.ending = None;
         state.update_otdeluxe_death_imminent(&health_policy);
         assert_eq!(state.ot_deluxe.death_imminent_days_remaining, 0);
-    }
-
-    #[test]
-    fn lose_random_spare_covers_all_spare_types() {
-        let mut state = otdeluxe_state_with_party();
-        let mut rng = SmallRng::seed_from_u64(1);
-
-        state.ot_deluxe.inventory.spares_wheels = 1;
-        state.ot_deluxe.inventory.spares_axles = 0;
-        state.ot_deluxe.inventory.spares_tongues = 0;
-        assert_eq!(state.lose_random_spare(&mut rng), Some("wheel"));
-
-        state.ot_deluxe.inventory.spares_wheels = 0;
-        state.ot_deluxe.inventory.spares_axles = 1;
-        state.ot_deluxe.inventory.spares_tongues = 0;
-        assert_eq!(state.lose_random_spare(&mut rng), Some("axle"));
-
-        state.ot_deluxe.inventory.spares_wheels = 0;
-        state.ot_deluxe.inventory.spares_axles = 0;
-        state.ot_deluxe.inventory.spares_tongues = 1;
-        assert_eq!(state.lose_random_spare(&mut rng), Some("tongue"));
-
-        state.ot_deluxe.inventory.spares_wheels = 0;
-        state.ot_deluxe.inventory.spares_axles = 0;
-        state.ot_deluxe.inventory.spares_tongues = 0;
-        assert!(state.lose_random_spare(&mut rng).is_none());
     }
 
     #[test]
@@ -10956,6 +11093,12 @@ impl GameState {
         Some((severity, payload))
     }
 
+    /// A wagon part breaks, as in Oregon Trail Deluxe: the crew repairs it, or fits a
+    /// spare of that part, or the wagon stops until a spare of that part is on board.
+    ///
+    /// Our numbers, not Deluxe's (it publishes none): each part is equally likely, the
+    /// two variants that cannot be repaired are treated alike, and the work takes
+    /// `WAGON_REPAIR_HOURS` of the day.
     fn apply_otdeluxe_random_wagon_part_break<R: Rng + ?Sized>(
         &mut self,
         variant: &str,
@@ -10963,38 +11106,37 @@ impl GameState {
         chance_threshold: f32,
         rng: &mut R,
     ) -> Option<(EventSeverity, serde_json::Value)> {
-        let (fallback_food, fallback_clothes, severity) = match variant {
-            "repairable" => (5, 0, EventSeverity::Warning),
-            "replaceable" => (10, 0, EventSeverity::Warning),
-            "unrepairable" => (15, 1, EventSeverity::Critical),
+        let repaired = match variant {
+            "repairable" => true,
+            "replaceable" | "unrepairable" => false,
             _ => return None,
         };
-        let spare_lost = self.lose_random_spare(rng);
-        let mut applied_food = 0;
-        let mut applied_clothes = 0;
-        if spare_lost.is_none() {
-            applied_food = self.apply_otdeluxe_food_delta(-fallback_food);
-            if fallback_clothes != 0 {
-                applied_clothes = self.apply_otdeluxe_clothes_delta(-fallback_clothes);
-            }
+        let part = [Part::Tire, Part::Battery, Part::Alternator][rng.gen_range(0..3)];
+        let (outcome, severity) = if repaired {
+            ("repaired", EventSeverity::Warning)
+        } else if self.consume_otdeluxe_spare_for_breakdown(part) {
+            ("replaced", EventSeverity::Warning)
+        } else {
+            self.breakdown = Some(Breakdown {
+                part,
+                day_started: i32::try_from(self.day).unwrap_or(0),
+            });
+            self.last_breakdown_part = Some(part);
+            self.day_state.travel.travel_blocked = true;
+            self.ot_deluxe.travel.wagon_state = OtDeluxeWagonState::Blocked;
+            ("stranded", EventSeverity::Critical)
+        };
+        if outcome != "stranded" {
+            self.spend_otdeluxe_day_hours_after_travel(WAGON_REPAIR_HOURS);
         }
-        let mut deltas = serde_json::Map::new();
-        deltas.insert(String::from("food_lbs"), serde_json::json!(applied_food));
-        deltas.insert(
-            String::from("clothes_sets"),
-            serde_json::json!(applied_clothes),
-        );
-        let mut payload = serde_json::Map::new();
-        payload.insert(String::from("event"), serde_json::json!("wagon_part_break"));
-        payload.insert(String::from("variant"), serde_json::json!(variant));
-        payload.insert(String::from("chance_roll"), serde_json::json!(chance_roll));
-        payload.insert(
-            String::from("chance_threshold"),
-            serde_json::json!(chance_threshold),
-        );
-        payload.insert(String::from("spare_lost"), serde_json::json!(spare_lost));
-        payload.insert(String::from("deltas"), serde_json::Value::Object(deltas));
-        let payload = serde_json::Value::Object(payload);
+        let payload = serde_json::json!({
+            "event": "wagon_part_break",
+            "variant": variant,
+            "chance_roll": chance_roll,
+            "chance_threshold": chance_threshold,
+            "part": otdeluxe_spare_for_breakdown(part).key(),
+            "outcome": outcome,
+        });
         Some((severity, payload))
     }
 
@@ -11079,32 +11221,6 @@ impl GameState {
             }
         }
         lost
-    }
-
-    fn lose_random_spare<R: Rng + ?Sized>(&mut self, rng: &mut R) -> Option<&'static str> {
-        let wheels = self.ot_deluxe.inventory.spares_wheels;
-        let axles = self.ot_deluxe.inventory.spares_axles;
-        let tongues = self.ot_deluxe.inventory.spares_tongues;
-        let total = u32::from(wheels) + u32::from(axles) + u32::from(tongues);
-        if total == 0 {
-            return None;
-        }
-        let roll = rng.gen_range(0..total);
-        let mut cursor = u32::from(wheels);
-        if roll < cursor {
-            self.ot_deluxe.inventory.spares_wheels =
-                self.ot_deluxe.inventory.spares_wheels.saturating_sub(1);
-            return Some("wheel");
-        }
-        cursor = cursor.saturating_add(u32::from(axles));
-        if roll < cursor {
-            self.ot_deluxe.inventory.spares_axles =
-                self.ot_deluxe.inventory.spares_axles.saturating_sub(1);
-            return Some("axle");
-        }
-        self.ot_deluxe.inventory.spares_tongues =
-            self.ot_deluxe.inventory.spares_tongues.saturating_sub(1);
-        Some("tongue")
     }
 
     fn apply_otdeluxe_health_delta(&mut self, delta: i32) -> i32 {
@@ -11660,6 +11776,7 @@ impl GameState {
         if self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
             if let Some(breakdown) = self.breakdown.clone() {
                 if self.consume_otdeluxe_spare_for_breakdown(breakdown.part) {
+                    self.spend_otdeluxe_day_hours(WAGON_REPAIR_HOURS);
                     self.vehicle.repair(VEHICLE_JURY_RIG_HEAL);
                     self.breakdown = None;
                     self.day_state.travel.travel_blocked = false;
@@ -11992,6 +12109,38 @@ impl GameState {
         let cap = self.otdeluxe_travel_hours_today();
         let travel = &mut self.ot_deluxe.travel;
         travel.hours_spent_today = travel.hours_spent_today.saturating_add(hours).min(cap);
+    }
+
+    /// Whether the wagon is stopped on the Deluxe rules for want of a spare part.
+    #[must_use]
+    pub fn otdeluxe_wagon_needs_part(&self) -> bool {
+        if self.mechanical_policy != MechanicalPolicyId::OtDeluxe90s {
+            return false;
+        }
+        let Some(breakdown) = &self.breakdown else {
+            return false;
+        };
+        let inventory = &self.ot_deluxe.inventory;
+        0 == match otdeluxe_spare_for_breakdown(breakdown.part) {
+            OtDeluxeSparePart::Wheel => inventory.spares_wheels,
+            OtDeluxeSparePart::Axle => inventory.spares_axles,
+            OtDeluxeSparePart::Tongue => inventory.spares_tongues,
+        }
+    }
+
+    /// Spend hours on something that happened after today's miles were worked out:
+    /// the miles shrink to the hours that are left.
+    fn spend_otdeluxe_day_hours_after_travel(&mut self, hours: u8) {
+        let before = self.otdeluxe_travel_share_today();
+        self.spend_otdeluxe_day_hours(hours);
+        if before <= 0.0 {
+            return;
+        }
+        let scale = self.otdeluxe_travel_share_today() / before;
+        self.distance_today_raw *= scale;
+        self.distance_today *= scale;
+        self.partial_distance_today *= scale;
+        self.distance_cap_today *= scale;
     }
 
     const fn encounter_weather_adjustment(&self) -> (f32, f32) {
