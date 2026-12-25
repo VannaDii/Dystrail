@@ -4423,7 +4423,7 @@ mod tests {
         let mut state = GameState::default();
         state.apply_persona(&lobbyist);
         state.set_party("Ada", vec!["   ", "Robin"]);
-        let (stats, budget_cents) = (state.stats.clone(), state.budget_cents);
+        let (start_stats, budget_cents) = (state.stats.clone(), state.budget_cents);
         state.begin_otdeluxe_run(OtDeluxeOccupation::Banker);
         assert_eq!(
             roles_and_names(&state),
@@ -4437,7 +4437,7 @@ mod tests {
         );
         // Only the leader's role sets the start and the perks: the four companions carry
         // a role and a name, and add nothing.
-        assert_eq!(state.stats, stats);
+        assert_eq!(state.stats, start_stats);
         assert_eq!(state.budget_cents, budget_cents);
         assert_eq!(state.mods, lobbyist.mods);
         assert!((state.score_mult - lobbyist.score_mult).abs() < f32::EPSILON);
