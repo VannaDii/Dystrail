@@ -3410,6 +3410,127 @@ mod tests {
         assert_eq!(intent.trade_offer, None);
     }
 
+    fn a_day_with_and_without(kind: crate::camp::ForageKind) -> (GameState, GameState) {
+        let end_cfg = endgame_cfg();
+        let mut plain = deluxe_party_on_the_open_trail(9);
+        let mut gathering = deluxe_party_on_the_open_trail(9);
+        assert!(gathering.request_otdeluxe_forage(kind));
+        tick_day(&mut plain, &end_cfg);
+        tick_day(&mut gathering, &end_cfg);
+        (plain, gathering)
+    }
+
+    #[test]
+    fn foraging_takes_two_hours_of_the_day_and_brings_in_a_little_food() {
+        use crate::camp::ForageKind;
+        let (plain, foraged) = a_day_with_and_without(ForageKind::Forage);
+
+        assert_eq!(foraged.day, plain.day, "no extra day passes");
+        assert_eq!(
+            foraged.ot_deluxe.inventory.food_lbs,
+            plain.ot_deluxe.inventory.food_lbs + 30
+        );
+        assert_eq!(
+            foraged.ot_deluxe.health_general,
+            plain.ot_deluxe.health_general
+        );
+        let day_miles = plain.miles_traveled_actual - 310.0;
+        let foraged_miles = foraged.miles_traveled_actual - 310.0;
+        assert!(day_miles > 0.0);
+        // Two of the day's eight hours went on foraging.
+        assert!(
+            (foraged_miles - day_miles * 0.75).abs() < 0.01,
+            "{foraged_miles} of {day_miles} miles"
+        );
+        assert!(foraged.logs.iter().any(|log| log == "log.camp.forage"));
+        assert_eq!(foraged.camp.forage_request, None);
+    }
+
+    #[test]
+    fn gleaning_brings_twice_the_food_and_costs_health() {
+        use crate::camp::ForageKind;
+        let (plain, gleaned) = a_day_with_and_without(ForageKind::Glean);
+        assert_eq!(
+            gleaned.ot_deluxe.inventory.food_lbs,
+            plain.ot_deluxe.inventory.food_lbs + 60
+        );
+        assert_eq!(
+            gleaned.ot_deluxe.health_general,
+            plain.ot_deluxe.health_general + 10
+        );
+    }
+
+    #[test]
+    fn the_party_forages_or_gleans_once_every_three_days_even_across_a_reload() {
+        use crate::camp::ForageKind;
+        let end_cfg = endgame_cfg();
+        let mut state = deluxe_party_on_the_open_trail(9);
+        assert!(state.request_otdeluxe_forage(ForageKind::Forage));
+        assert!(
+            !state.request_otdeluxe_forage(ForageKind::Glean),
+            "one request a day"
+        );
+        let saved = serde_json::to_string(&state).expect("the game saves");
+        let mut state: GameState = serde_json::from_str(&saved).expect("the game loads");
+        state.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(9)));
+        let food = state.ot_deluxe.inventory.food_lbs;
+        tick_day(&mut state, &end_cfg);
+        assert!(
+            state.ot_deluxe.inventory.food_lbs > food,
+            "the saved request is kept"
+        );
+
+        for day in 1..=2 {
+            let saved = serde_json::to_string(&state).expect("the game saves");
+            let mut reloaded: GameState = serde_json::from_str(&saved).expect("the game loads");
+            assert!(
+                !reloaded.request_otdeluxe_forage(ForageKind::Glean),
+                "day {day} after foraging is too soon"
+            );
+            assert!(!state.can_otdeluxe_forage());
+            tick_day(&mut state, &end_cfg);
+        }
+        assert!(state.request_otdeluxe_forage(ForageKind::Glean));
+    }
+
+    #[test]
+    fn the_forage_button_asks_for_food_on_the_deluxe_rules_without_spending_a_day() {
+        let cfg = crate::camp::CampConfig::default_config();
+        let mut state = deluxe_party_on_the_open_trail(9);
+        let (day, food, supplies) = (
+            state.day,
+            state.ot_deluxe.inventory.food_lbs,
+            state.stats.supplies,
+        );
+
+        let asked = crate::camp::camp_forage(&mut state, &cfg);
+
+        assert_eq!(asked.message, "log.camp.forage");
+        assert_eq!(state.day, day);
+        assert_eq!(state.stats.supplies, supplies);
+        assert_eq!(state.ot_deluxe.inventory.food_lbs, food);
+        let again = crate::camp::camp_forage(&mut state, &cfg);
+        assert_eq!(again.message, "log.camp.forage.cooldown");
+
+        let mut plain = deluxe_party_on_the_open_trail(9);
+        tick_day(&mut plain, &endgame_cfg());
+        tick_day(&mut state, &endgame_cfg());
+        assert_eq!(
+            state.ot_deluxe.inventory.food_lbs,
+            plain.ot_deluxe.inventory.food_lbs + 30
+        );
+    }
+
+    #[test]
+    fn the_old_rules_do_not_take_a_deluxe_forage_request() {
+        let mut state = GameState {
+            mechanical_policy: MechanicalPolicyId::DystrailLegacy,
+            ..GameState::default()
+        };
+        assert!(!state.request_otdeluxe_forage(crate::camp::ForageKind::Forage));
+        assert_eq!(state.camp.forage_request, None);
+    }
+
     #[test]
     fn a_stopped_wagon_fits_the_part_when_a_store_sells_it() {
         use crate::otdeluxe_store::OtDeluxeStoreItem;
@@ -6759,6 +6880,7 @@ mod tests {
                 rest_cooldown: 1,
                 forage_cooldown: 1,
                 repair_cooldown: 1,
+                forage_request: None,
             },
             auto_camp_rest: true,
             rest_threshold: 5,
@@ -12444,6 +12566,48 @@ impl GameState {
         let cap = self.otdeluxe_travel_hours_today();
         let travel = &mut self.ot_deluxe.travel;
         travel.hours_spent_today = travel.hours_spent_today.saturating_add(hours).min(cap);
+    }
+
+    /// Whether the party may gather food by the trail today on the Deluxe rules.
+    #[must_use]
+    pub fn can_otdeluxe_forage(&self) -> bool {
+        self.mechanical_policy == MechanicalPolicyId::OtDeluxe90s
+            && self.ending.is_none()
+            && self.camp.forage_cooldown == 0
+            && self.camp.forage_request.is_none()
+    }
+
+    /// Ask to gather food on the next day played. Returns whether the party may.
+    pub fn request_otdeluxe_forage(&mut self, kind: crate::camp::ForageKind) -> bool {
+        if !self.can_otdeluxe_forage() {
+            return false;
+        }
+        self.camp.forage_request = Some(kind);
+        true
+    }
+
+    /// Gather the food asked for: it takes hours out of today, so travel covers less ground.
+    pub(crate) fn apply_otdeluxe_forage_request(&mut self) {
+        use crate::camp::ForageKind;
+        let Some(kind) = self.camp.forage_request.take() else {
+            return;
+        };
+        if self.mechanical_policy != MechanicalPolicyId::OtDeluxe90s {
+            return;
+        }
+        self.spend_otdeluxe_day_hours(crate::constants::FORAGE_HOURS);
+        match kind {
+            ForageKind::Forage => {
+                self.apply_otdeluxe_food_delta(crate::constants::FORAGE_FOOD_LBS);
+            }
+            ForageKind::Glean => {
+                self.apply_otdeluxe_food_delta(crate::constants::GLEAN_FOOD_LBS);
+                self.apply_otdeluxe_health_delta(crate::constants::GLEAN_HEALTH_COST);
+            }
+        }
+        // Today counts as the first day of the wait.
+        self.camp.forage_cooldown = crate::constants::FORAGE_WAIT_DAYS - 1;
+        self.push_log("log.camp.forage");
     }
 
     /// Whether the wagon is stopped on the Deluxe rules for want of a spare part.

@@ -1,5 +1,5 @@
 use dystrail_game::boss::{self, BossConfig, BossOutcome};
-use dystrail_game::camp::{self, CampConfig};
+use dystrail_game::camp::{self, CampConfig, ForageKind};
 use dystrail_game::data::EncounterData;
 use dystrail_game::endgame::EndgameTravelCfg;
 use dystrail_game::{
@@ -196,6 +196,16 @@ impl SimulationSession {
     }
 
     fn try_forage_day(&mut self) -> Option<TurnOutcome> {
+        if self.session.state().mechanical_policy == MechanicalPolicyId::OtDeluxe90s {
+            // On the Deluxe rules foraging is part of the day: ask when food is under
+            // five days' worth, then play the day as usual.
+            let state = self.session.state_mut();
+            let five_days = state.ot_deluxe.party.alive_count().saturating_mul(15);
+            if state.ot_deluxe.inventory.food_lbs < five_days {
+                state.request_otdeluxe_forage(ForageKind::Forage);
+            }
+            return None;
+        }
         let forage_cfg = self.camp_config.forage.clone();
         let should_forage = {
             let state = self.session.state();
@@ -596,7 +606,7 @@ mod tests {
     use dystrail_game::journey::TravelDayKind;
     use dystrail_game::otdeluxe_state::{OtDeluxePartyMember, OtDeluxeRiverState};
     use dystrail_game::{
-        CollapseCause, CrossingKind, Ending, OtDeluxeRiver, OtDeluxeTrailVariant, PendingCrossing,
+        CrossingKind, Ending, OtDeluxeRiver, OtDeluxeTrailVariant, PendingCrossing,
     };
     use std::collections::VecDeque;
 
@@ -910,6 +920,34 @@ mod tests {
         ]
     }
 
+    #[test]
+    fn a_deluxe_party_short_of_food_forages_as_it_travels() {
+        let mut run = real_run(MechanicalPolicyId::OtDeluxe90s, GameMode::Classic, 4);
+        let mut player = GameplayStrategy::Balanced.create_policy(4);
+        while run.state().ot_deluxe.miles_traveled < 150.0 {
+            run.advance(player.as_mut());
+        }
+        run.state_mut().ot_deluxe.inventory.food_lbs = 40;
+        let (day, miles) = (run.state().day, run.state().ot_deluxe.miles_traveled);
+        let mut foraged = 0;
+        for _ in 0..40 {
+            if run.state().day >= day + 9 {
+                break;
+            }
+            let logs = run.state().logs.len();
+            run.advance(player.as_mut());
+            foraged += run.state().logs[logs..]
+                .iter()
+                .filter(|log| *log == "log.camp.forage")
+                .count();
+        }
+        assert_eq!(foraged, 3, "a hungry party forages every third day");
+        assert!(
+            run.state().ot_deluxe.miles_traveled > miles,
+            "and keeps moving"
+        );
+    }
+
     fn trade_days(state: &GameState) -> usize {
         state
             .day_records
@@ -953,7 +991,7 @@ mod tests {
     }
 
     #[test]
-    fn deluxe_party_with_no_oxen_and_no_food_starves() {
+    fn deluxe_party_with_no_oxen_and_no_cash_never_moves_and_is_lost() {
         let mut session = make_session(
             MechanicalPolicyId::OtDeluxe90s,
             GameplayStrategy::Balanced,
@@ -969,16 +1007,15 @@ mod tests {
         }
         let state = session.into_state();
         assert_eq!(state.ot_deluxe.oxen.total(), 0);
-        assert_eq!(state.ot_deluxe.inventory.food_lbs, 0);
         assert!(state.ot_deluxe.miles_traveled <= 0.0);
         assert_eq!(state.ot_deluxe.party.alive_count(), 0);
-        assert_eq!(
-            state.ending,
-            Some(Ending::Collapse {
-                cause: CollapseCause::Hunger
-            })
+        // Foraging keeps a stranded party going for a while, on two thirds of what it needs.
+        assert!(
+            matches!(state.ending, Some(Ending::Collapse { .. })),
+            "{:?}",
+            state.ending
         );
-        assert!(state.ot_deluxe.day < 60, "day {}", state.ot_deluxe.day);
+        assert!(state.ot_deluxe.day < 120, "day {}", state.ot_deluxe.day);
     }
 
     #[test]

@@ -99,6 +99,7 @@ impl<'a> DailyTickKernel<'a> {
                 let mut phase = HealthPhase::new(state);
                 phase.run(&self.cfg.daily, &self.cfg.strain);
             }
+            state.apply_otdeluxe_forage_request();
         }
     }
 
