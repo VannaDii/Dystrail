@@ -1117,10 +1117,35 @@ mod tests {
         let mut loaded: GameState = serde_json::from_str(&saved).expect("load");
         loaded.attach_rng_bundle(Rc::new(RngBundle::from_user_seed(7)));
         loaded.data = state.data.clone();
+        assert_eq!(loaded.ot_deluxe.travel.scenes_seen, vec![first.clone()]);
+        assert_eq!(
+            loaded.ot_deluxe.travel.scene_points_passed,
+            state.ot_deluxe.travel.scene_points_passed
+        );
 
         let met = scenes_met_before_the_next_stop(&mut loaded);
         assert_eq!(met.len(), 1, "{met:?}");
         assert_ne!(met[0].0, first);
+    }
+
+    #[test]
+    fn a_save_from_before_scene_points_owes_one_scene_not_one_for_each_point_behind_it() {
+        let mut state = deluxe_party_on_the_plains(OtDeluxePace::Steady);
+        state.ot_deluxe.travel.scene_points_passed = 0;
+        let pool = (0..12).map(|n| scene(&format!("scene_{n}"))).collect();
+        state.data = Some(EncounterData::from_encounters(pool));
+
+        let met = scenes_met_before_the_next_stop(&mut state);
+
+        let miles: Vec<f32> = met.iter().map(|(_, mile)| *mile).collect();
+        assert_eq!(
+            met.len(),
+            3,
+            "one owed, then the points at 360 and 480: {miles:?}"
+        );
+        assert!(miles[0] < 311.0, "{miles:?}");
+        assert!((360.0..380.0).contains(&miles[1]), "{miles:?}");
+        assert!((480.0..500.0).contains(&miles[2]), "{miles:?}");
     }
 
     /// Play one day in which a scene comes up and is answered, and return the miles covered.
@@ -11323,7 +11348,12 @@ impl GameState {
         if f32::from(travel.scene_points_passed.saturating_add(1)) * SCENE_SPACING_MILES > miles {
             return None;
         }
-        travel.scene_points_passed = travel.scene_points_passed.saturating_add(1);
+        // Count every point already behind the party, so a save from before scene
+        // points existed owes one scene, not one for each point it has passed.
+        while f32::from(travel.scene_points_passed.saturating_add(1)) * SCENE_SPACING_MILES <= miles
+        {
+            travel.scene_points_passed = travel.scene_points_passed.saturating_add(1);
+        }
         let bundle = rng_bundle?;
         let data = self.data.as_ref()?;
         let request = EncounterRequest {
